@@ -1,4 +1,4 @@
-import { getBaseUV, getOverlayUV } from "./uv.mjs";
+import { getBaseUV, getOverlayUV, legacyToModernRgba } from "./uv.mjs";
 
 function cross(a, b) {
   return [
@@ -45,10 +45,11 @@ function faceQuads(x0, x1, y0, y1, z0, z1) {
 }
 
 /**
- * Render a single orthographic 3D view of a 64x64 Minecraft skin texture.
+ * Render a single orthographic 3D view of a 64x64 (modern) or 64x32 (legacy) Minecraft skin texture.
  */
 export function renderView(texRgba, {
   model = "classic",
+  format = "modern",
   yaw = 28,
   pitch = 10,
   width = 240,
@@ -57,9 +58,12 @@ export function renderView(texRgba, {
   bg = [24, 26, 32, 255],
   ss = 2,
 } = {}) {
-  const baseUV = getBaseUV(model);
-  const overUV = getOverlayUV(model);
-  const boxes = getBoxes(model);
+  const isLegacy = format === "legacy" || texRgba.length === 64 * 32 * 4;
+  const effectiveModel = isLegacy ? "classic" : model;
+  const renderTex = isLegacy ? legacyToModernRgba(texRgba) : texRgba;
+  const baseUV = getBaseUV(effectiveModel, "modern");
+  const overUV = isLegacy ? getOverlayUV("classic", "legacy") : getOverlayUV(effectiveModel, "modern");
+  const boxes = getBoxes(effectiveModel);
 
   const ys = (yaw * Math.PI) / 180;
   const ps = (pitch * Math.PI) / 180;
@@ -137,12 +141,12 @@ export function renderView(texRgba, {
           const tx = Math.min(uw - 1, Math.max(0, Math.floor(uu * uw))) + ux;
           const ty = Math.min(uh - 1, Math.max(0, Math.floor(vv * uh))) + uy;
           const tIdx = (ty * 64 + tx) * 4;
-          const a = texRgba[tIdx + 3] / 255;
+          const a = renderTex[tIdx + 3] / 255;
           if (a <= 0.001) continue;
 
-          const r = Math.min(255, texRgba[tIdx] * shade);
-          const g = Math.min(255, texRgba[tIdx + 1] * shade);
-          const b = Math.min(255, texRgba[tIdx + 2] * shade);
+          const r = Math.min(255, renderTex[tIdx] * shade);
+          const g = Math.min(255, renderTex[tIdx + 1] * shade);
+          const b = Math.min(255, renderTex[tIdx + 2] * shade);
 
           const pIdx = (py * W + px) * 4;
           const inv = 1 - a;
@@ -183,7 +187,7 @@ export function renderView(texRgba, {
 /**
  * Render a 4-view horizontal preview sheet: Front, 3/4 Front-Left, Back, 3/4 Back-Right.
  */
-export function renderPreviewSheet(texRgba, { model = "classic", bg = [24, 26, 32, 255] } = {}) {
+export function renderPreviewSheet(texRgba, { model = "classic", format = "modern", bg = [24, 26, 32, 255] } = {}) {
   const angles = [
     { yaw: 0, pitch: 4 },
     { yaw: 34, pitch: 12 },
@@ -193,7 +197,7 @@ export function renderPreviewSheet(texRgba, { model = "classic", bg = [24, 26, 3
   const vw = 220;
   const vh = 340;
   const views = angles.map((a) =>
-    renderView(texRgba, { model, yaw: a.yaw, pitch: a.pitch, width: vw, height: vh, scale: 8.6, bg, ss: 2 })
+    renderView(texRgba, { model, format, yaw: a.yaw, pitch: a.pitch, width: vw, height: vh, scale: 8.6, bg, ss: 2 })
   );
   const totalW = vw * views.length;
   const sheet = new Uint8Array(totalW * vh * 4);

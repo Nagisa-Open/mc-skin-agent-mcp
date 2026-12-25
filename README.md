@@ -4,16 +4,16 @@
 
 A zero-dependency (Node.js built-ins only) Minecraft 64×64 skin generator MCP server built for AI agents and T3 Code.
 
-Instead of passing verbose 8×8 RGBA arrays in multiple calls (like `mc-ai-skin-mcp`), this server supports **palette + character grids, single-call generation, exact UV mapping, overlay layers, `classic`/`slim` models, and automatic 4-view 3D preview generation**.
+Instead of passing verbose 8×8 RGBA arrays in multiple calls (like `mc-ai-skin-mcp`), this server supports **palette + character grids, single-call generation, exact UV mapping, overlay layers, `classic`/`slim` models, legacy 64×32 format (`format: "legacy"`), and automatic 4-view 3D preview generation**.
 
 ## Tools
 
 | Tool | Description |
 |---|---|
-| `get_skin_spec` | Returns all part names, exact dimensions, and input rules for `classic` / `slim` |
-| `create_skin` | Generates a 64×64 PNG (base + overlay layers) and a 4-view 3D preview PNG in a single call |
-| `edit_skin` | Replaces specific parts of an existing 64×64 PNG and regenerates the preview |
-| `render_skin_preview` | Generates a 4-view 3D preview PNG from any 64×64 PNG |
+| `get_skin_spec` | Returns all part names, exact dimensions, and input rules for `modern` (64×64, `classic`/`slim`) or `legacy` (64×32, Java 1.7-) |
+| `create_skin` | Generates a 64×64 (`modern`) or 64×32 (`legacy`) PNG and a 4-view 3D preview PNG in a single call |
+| `edit_skin` | Replaces specific parts of an existing 64×64 or 64×32 PNG and regenerates the preview (auto-detects format) |
+| `render_skin_preview` | Generates a 4-view 3D preview PNG from any 64×64 or 64×32 PNG (auto-mirrors limbs for legacy) |
 
 ## Requirements
 

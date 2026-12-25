@@ -20,7 +20,7 @@ const TOOLS = [
   {
     name: "get_skin_spec",
     description:
-      "Return exact Minecraft 64x64 UV part names, dimensions, and input format notes for classic (4px arm) or slim (3px arm) skins.",
+      "Return exact Minecraft UV part names, dimensions, and input format notes for modern 64x64 (Java 1.8+, classic/slim) or legacy 64x32 (Java 1.7-) skins.",
     inputSchema: {
       type: "object",
       properties: {
@@ -28,7 +28,13 @@ const TOOLS = [
           type: "string",
           enum: ["classic", "slim"],
           default: "classic",
-          description: "Arm model: classic (4px wide) or slim/Alex (3px wide).",
+          description: "Arm model: classic (4px wide) or slim/Alex (3px wide). Ignored for legacy format (always classic).",
+        },
+        format: {
+          type: "string",
+          enum: ["modern", "legacy"],
+          default: "modern",
+          description: "Skin format: modern (64x64, Java 1.8+) or legacy (64x32, Java 1.7 and earlier).",
         },
       },
     },
@@ -63,6 +69,12 @@ const TOOLS = [
           type: "string",
           enum: ["classic", "slim"],
           default: "classic",
+        },
+        format: {
+          type: "string",
+          enum: ["modern", "legacy"],
+          default: "modern",
+          description: "Skin format: modern (64x64, Java 1.8+) or legacy (64x32, Java 1.7 and earlier).",
         },
         mirror_limbs: {
           type: "boolean",
@@ -100,6 +112,7 @@ const TOOLS = [
         base: { type: "object", additionalProperties: true },
         overlay: { type: "object", additionalProperties: true },
         model: { type: "string", enum: ["classic", "slim"], default: "classic" },
+        format: { type: "string", enum: ["modern", "legacy"], description: "Optional override; auto-detected from PNG height (32=legacy, 64=modern)." },
         mirror_limbs: { type: "boolean", default: false },
         preview: { type: "boolean", default: true },
       },
@@ -144,30 +157,37 @@ function handleToolCall(name, args = {}) {
   const t0 = performance.now();
 
   if (name === "get_skin_spec") {
+    const format = args.format === "legacy" ? "legacy" : "modern";
     const model = args.model === "slim" ? "slim" : "classic";
-    return getSkinSpec(model);
+    return getSkinSpec(model, format);
   }
 
   if (name === "create_skin") {
-    const model = args.model === "slim" ? "slim" : "classic";
+    const format = args.format === "legacy" ? "legacy" : "modern";
+    const isLegacy = format === "legacy";
+    const texH = isLegacy ? 32 : 64;
+    const model = !isLegacy && args.model === "slim" ? "slim" : "classic";
     const mirrorLimbs = Boolean(args.mirror_limbs);
     const outPath = args.output_path ? resolve(args.output_path) : defaultSkinPath();
-    const rgba = new Uint8Array(64 * 64 * 4);
+    const rgba = new Uint8Array(64 * texH * 4);
 
     const stats = applySkinParts(rgba, {
       palette: args.palette ?? {},
       base: args.base ?? {},
       overlay: args.overlay ?? {},
       model,
+      format,
       mirrorLimbs,
     });
 
     ensureParentDir(outPath);
-    writeFileSync(outPath, encodePng(64, 64, rgba));
+    writeFileSync(outPath, encodePng(64, texH, rgba));
 
     const result = {
       skin_path: outPath,
       model,
+      format,
+      texture_size: [64, texH],
       base_parts_count: stats.baseApplied.length,
       overlay_parts_count: stats.overlayApplied.length,
       pixels_painted: stats.pixelsPainted,
@@ -175,14 +195,14 @@ function handleToolCall(name, args = {}) {
 
     if (args.preview !== false) {
       const previewPath = siblingPath(outPath, "_preview");
-      const sheet = renderPreviewSheet(rgba, { model });
+      const sheet = renderPreviewSheet(rgba, { model, format });
       writeFileSync(previewPath, encodePng(sheet.width, sheet.height, sheet.rgba));
       result.preview_path = previewPath;
     }
 
     if (args.uv_sheet === true) {
       const uvPath = siblingPath(outPath, "_uv");
-      const up = upscaleNearest(64, 64, rgba, 8);
+      const up = upscaleNearest(64, texH, rgba, 8);
       writeFileSync(uvPath, encodePng(up.width, up.height, up.rgba));
       result.uv_sheet_path = uvPath;
     }
@@ -194,26 +214,33 @@ function handleToolCall(name, args = {}) {
   if (name === "edit_skin") {
     const inputPath = resolve(args.input_path);
     const outPath = args.output_path ? resolve(args.output_path) : inputPath;
-    const model = args.model === "slim" ? "slim" : "classic";
     const decoded = decodePng(readFileSync(inputPath));
-    if (decoded.width !== 64 || decoded.height !== 64) {
-      throw new Error(`Expected 64x64 skin PNG, got ${decoded.width}x${decoded.height}`);
+    if (decoded.width !== 64 || (decoded.height !== 64 && decoded.height !== 32)) {
+      throw new Error(`Expected 64x64 or 64x32 skin PNG, got ${decoded.width}x${decoded.height}`);
     }
+    const format = args.format === "legacy" || args.format === "modern"
+      ? args.format
+      : decoded.height === 32 ? "legacy" : "modern";
+    const isLegacy = format === "legacy";
+    const model = !isLegacy && args.model === "slim" ? "slim" : "classic";
 
     const stats = applySkinParts(decoded.rgba, {
       palette: args.palette ?? {},
       base: args.base ?? {},
       overlay: args.overlay ?? {},
       model,
+      format,
       mirrorLimbs: Boolean(args.mirror_limbs),
     });
 
     ensureParentDir(outPath);
-    writeFileSync(outPath, encodePng(64, 64, decoded.rgba));
+    writeFileSync(outPath, encodePng(decoded.width, decoded.height, decoded.rgba));
 
     const result = {
       skin_path: outPath,
       model,
+      format,
+      texture_size: [decoded.width, decoded.height],
       base_parts_updated: stats.baseApplied,
       overlay_parts_updated: stats.overlayApplied,
       pixels_painted: stats.pixelsPainted,
@@ -221,7 +248,7 @@ function handleToolCall(name, args = {}) {
 
     if (args.preview !== false) {
       const previewPath = siblingPath(outPath, "_preview");
-      const sheet = renderPreviewSheet(decoded.rgba, { model });
+      const sheet = renderPreviewSheet(decoded.rgba, { model, format });
       writeFileSync(previewPath, encodePng(sheet.width, sheet.height, sheet.rgba));
       result.preview_path = previewPath;
     }
@@ -232,19 +259,21 @@ function handleToolCall(name, args = {}) {
 
   if (name === "render_skin_preview") {
     const inputPath = resolve(args.input_path);
-    const model = args.model === "slim" ? "slim" : "classic";
     const outPath = args.output_path ? resolve(args.output_path) : siblingPath(inputPath, "_preview");
     const decoded = decodePng(readFileSync(inputPath));
-    if (decoded.width !== 64 || decoded.height !== 64) {
-      throw new Error(`Expected 64x64 skin PNG, got ${decoded.width}x${decoded.height}`);
+    if (decoded.width !== 64 || (decoded.height !== 64 && decoded.height !== 32)) {
+      throw new Error(`Expected 64x64 or 64x32 skin PNG, got ${decoded.width}x${decoded.height}`);
     }
-    const sheet = renderPreviewSheet(decoded.rgba, { model });
+    const format = decoded.height === 32 ? "legacy" : "modern";
+    const model = format === "legacy" ? "classic" : (args.model === "slim" ? "slim" : "classic");
+    const sheet = renderPreviewSheet(decoded.rgba, { model, format });
     ensureParentDir(outPath);
     writeFileSync(outPath, encodePng(sheet.width, sheet.height, sheet.rgba));
     return {
       skin_path: inputPath,
       preview_path: outPath,
       model,
+      format,
       elapsed_ms: Math.round((performance.now() - t0) * 100) / 100,
     };
   }

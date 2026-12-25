@@ -184,6 +184,42 @@ try {
   assert.ok(!prevResp.result.isError, prevResp.result.content[0].text);
   assert.ok(existsSync(prevOut));
 
+  // 7. legacy 64x32 format (get_skin_spec + create_skin + edit_skin + render_skin_preview)
+  const legSpecResp = await rpc("tools/call", { name: "get_skin_spec", arguments: { format: "legacy", model: "slim" } });
+  const legSpec = JSON.parse(legSpecResp.result.content[0].text);
+  assert.deepEqual(legSpec.texture_size, [64, 32]);
+  assert.equal(legSpec.model, "classic");
+  assert.ok(!("left_arm_front" in legSpec.base_parts));
+  assert.ok(!("body_front" in legSpec.overlay_parts));
+  assert.ok("head_front" in legSpec.overlay_parts);
+
+  const legPath = resolve(testOut, "legacy_test.png");
+  const legCreateResp = await rpc("tools/call", {
+    name: "create_skin",
+    arguments: {
+      format: "legacy",
+      output_path: legPath,
+      palette: { S: "#C0CAD4", D: "#46525F", H: "#FFCC00" },
+      base: {
+        head_front: "S",
+        body_front: "D",
+        right_arm_front: "S",
+        right_leg_front: "D",
+      },
+      overlay: { hat_front: "H" },
+    },
+  });
+  assert.ok(!legCreateResp.result.isError, legCreateResp.result.content[0].text);
+  const legDecoded = decodePng(readFileSync(legPath));
+  assert.equal(legDecoded.width, 64);
+  assert.equal(legDecoded.height, 32);
+
+  const legEditResp = await rpc("tools/call", {
+    name: "edit_skin",
+    arguments: { input_path: legPath, palette: { B: "#0000FF" }, base: { head_top: "B" } },
+  });
+  assert.ok(!legEditResp.result.isError, legEditResp.result.content[0].text);
+
   console.log("ALL TESTS PASSED", {
     create_ms: created.elapsed_ms,
     edit_ms: edited.elapsed_ms,

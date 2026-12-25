@@ -3,9 +3,10 @@
  * Follows the official Minecraft 1.8+ skin texture specification.
  */
 
-export function getBaseUV(model = "classic") {
-  const armW = model === "slim" ? 3 : 4;
-  return {
+export function getBaseUV(model = "classic", format = "modern") {
+  const isLegacy = format === "legacy";
+  const armW = !isLegacy && model === "slim" ? 3 : 4;
+  const parts = {
     // Head (8x8x8)
     head_top:    [8, 0, 8, 8],
     head_bottom: [16, 0, 8, 8],
@@ -30,14 +31,6 @@ export function getBaseUV(model = "classic") {
     right_arm_left:   [44 + armW, 20, 4, 12],
     right_arm_back:   [48 + armW, 20, armW, 12],
 
-    // Left Arm (armW x 12 x 4)
-    left_arm_top:    [36, 48, armW, 4],
-    left_arm_bottom: [36 + armW, 48, armW, 4],
-    left_arm_right:  [32, 52, 4, 12],
-    left_arm_front:  [36, 52, armW, 12],
-    left_arm_left:   [36 + armW, 52, 4, 12],
-    left_arm_back:   [40 + armW, 52, armW, 12],
-
     // Right Leg (4x12x4)
     right_leg_top:    [4, 16, 4, 4],
     right_leg_bottom: [8, 16, 4, 4],
@@ -45,20 +38,33 @@ export function getBaseUV(model = "classic") {
     right_leg_front:  [4, 20, 4, 12],
     right_leg_left:   [8, 20, 4, 12],
     right_leg_back:   [12, 20, 4, 12],
+  };
+
+  if (!isLegacy) {
+    // Left Arm (armW x 12 x 4)
+    parts.left_arm_top    = [36, 48, armW, 4];
+    parts.left_arm_bottom = [36 + armW, 48, armW, 4];
+    parts.left_arm_right  = [32, 52, 4, 12];
+    parts.left_arm_front  = [36, 52, armW, 12];
+    parts.left_arm_left   = [36 + armW, 52, 4, 12];
+    parts.left_arm_back   = [40 + armW, 52, armW, 12];
 
     // Left Leg (4x12x4)
-    left_leg_top:    [20, 48, 4, 4],
-    left_leg_bottom: [24, 48, 4, 4],
-    left_leg_right:  [16, 52, 4, 12],
-    left_leg_front:  [20, 52, 4, 12],
-    left_leg_left:   [24, 52, 4, 12],
-    left_leg_back:   [28, 52, 4, 12],
-  };
+    parts.left_leg_top    = [20, 48, 4, 4];
+    parts.left_leg_bottom = [24, 48, 4, 4];
+    parts.left_leg_right  = [16, 52, 4, 12];
+    parts.left_leg_front  = [20, 52, 4, 12];
+    parts.left_leg_left   = [24, 52, 4, 12];
+    parts.left_leg_back   = [28, 52, 4, 12];
+  }
+
+  return parts;
 }
 
-export function getOverlayUV(model = "classic") {
-  const armW = model === "slim" ? 3 : 4;
-  return {
+export function getOverlayUV(model = "classic", format = "modern") {
+  const isLegacy = format === "legacy";
+  const armW = !isLegacy && model === "slim" ? 3 : 4;
+  const parts = {
     // Hat (head overlay)
     head_top:    [40, 0, 8, 8],
     head_bottom: [48, 0, 8, 8],
@@ -66,7 +72,14 @@ export function getOverlayUV(model = "classic") {
     head_front:  [40, 8, 8, 8],
     head_left:   [48, 8, 8, 8],
     head_back:   [56, 8, 8, 8],
+  };
 
+  if (isLegacy) {
+    return parts;
+  }
+
+  return {
+    ...parts,
     // Jacket (body overlay)
     body_top:    [20, 32, 8, 4],
     body_bottom: [28, 32, 8, 4],
@@ -269,12 +282,36 @@ function mirrorPart(rgba, srcRect, dstRect) {
 }
 
 /**
- * Apply base and overlay part maps onto a 64x64 RGBA Uint8Array (mutates in place).
+ * Expand a 64x32 legacy skin RGBA buffer into a 64x64 modern buffer by mirroring right arm/leg to left.
  */
-export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, model = "classic", mirrorLimbs = false } = {}) {
+export function legacyToModernRgba(legacyRgba) {
+  const out = new Uint8Array(64 * 64 * 4);
+  out.set(legacyRgba.subarray(0, 64 * 32 * 4), 0);
+  const modernBase = getBaseUV("classic", "modern");
+  const facePairs = [
+    ["front", "front"],
+    ["back", "back"],
+    ["top", "top"],
+    ["bottom", "bottom"],
+    ["right", "left"],
+    ["left", "right"],
+  ];
+  for (const limb of ["arm", "leg"]) {
+    for (const [rf, lf] of facePairs) {
+      mirrorPart(out, modernBase[`right_${limb}_${rf}`], modernBase[`left_${limb}_${lf}`]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Apply base and overlay part maps onto a 64x64 (modern) or 64x32 (legacy) RGBA Uint8Array (mutates in place).
+ */
+export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, model = "classic", format = "modern", mirrorLimbs = false } = {}) {
+  const isLegacy = format === "legacy";
   const paletteMap = buildPaletteMap(palette);
-  const baseUV = getBaseUV(model);
-  const overUV = getOverlayUV(model);
+  const baseUV = getBaseUV(model, format);
+  const overUV = getOverlayUV(model, format);
 
   const baseApplied = [];
   const overlayApplied = [];
@@ -283,7 +320,7 @@ export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, mo
   for (const [part, spec] of Object.entries(base)) {
     const rect = baseUV[part];
     if (!rect) {
-      throw new Error(`Unknown base part "${part}". Use get_skin_spec to list valid part names.`);
+      throw new Error(`Unknown base part "${part}" for format "${format}". Use get_skin_spec to list valid part names.`);
     }
     pixelsPainted += paintGrid(rgba, rect, spec, paletteMap, `base.${part}`);
     baseApplied.push(part);
@@ -293,13 +330,13 @@ export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, mo
     const part = OVERLAY_ALIASES[rawPart] ?? rawPart;
     const rect = overUV[part];
     if (!rect) {
-      throw new Error(`Unknown overlay part "${rawPart}". Use get_skin_spec to list valid part names.`);
+      throw new Error(`Unknown overlay part "${rawPart}" for format "${format}". Use get_skin_spec to list valid part names.`);
     }
     pixelsPainted += paintGrid(rgba, rect, spec, paletteMap, `overlay.${rawPart}`);
     overlayApplied.push(part);
   }
 
-  if (mirrorLimbs) {
+  if (mirrorLimbs && !isLegacy) {
     const facePairs = [
       ["front", "front"],
       ["back", "back"],
@@ -327,9 +364,11 @@ export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, mo
   return { baseApplied, overlayApplied, pixelsPainted };
 }
 
-export function getSkinSpec(model = "classic") {
-  const baseUV = getBaseUV(model);
-  const overUV = getOverlayUV(model);
+export function getSkinSpec(model = "classic", format = "modern") {
+  const isLegacy = format === "legacy";
+  const effectiveModel = isLegacy ? "classic" : model;
+  const baseUV = getBaseUV(effectiveModel, format);
+  const overUV = getOverlayUV(effectiveModel, format);
   const formatDims = (map) => {
     const out = {};
     for (const [k, [x, y, w, h]] of Object.entries(map)) {
@@ -337,16 +376,27 @@ export function getSkinSpec(model = "classic") {
     }
     return out;
   };
-  return {
-    model,
-    texture_size: [64, 64],
-    arm_width: model === "slim" ? 3 : 4,
-    notes: [
-      "Pass palette as single-char keys mapped to #RRGGBB, #RRGGBBAA, or [r,g,b,a]. '.' and '_' default to transparent.",
-      "Each part value can be an array of `height` strings (each of length `width`), OR a single color key / hex string to solid-fill the face.",
+  const notes = [
+    "Pass palette as single-char keys mapped to #RRGGBB, #RRGGBBAA, or [r,g,b,a]. '.' and '_' default to transparent.",
+    "Each part value can be an array of `height` strings (each of length `width`), OR a single color key / hex string to solid-fill the face.",
+  ];
+  if (isLegacy) {
+    notes.push(
+      "Legacy 64x32 format (Minecraft Java 1.7 and earlier): classic 4px arms only; left arm and left leg are automatically mirrored from right arm/leg by the game.",
+      "Legacy overlay supports hat (head_*) only."
+    );
+  } else {
+    notes.push(
       "Set mirror_limbs: true to automatically mirror right_arm/right_leg to left_arm/left_leg for any unspecified left limb faces.",
-      "Overlay accepts both canonical names (head_front, body_front, ...) and aliases (hat_front, jacket_front, right_sleeve_front, left_pants_front, ...).",
-    ],
+      "Overlay accepts both canonical names (head_front, body_front, ...) and aliases (hat_front, jacket_front, right_sleeve_front, left_pants_front, ...)."
+    );
+  }
+  return {
+    model: effectiveModel,
+    format,
+    texture_size: isLegacy ? [64, 32] : [64, 64],
+    arm_width: effectiveModel === "slim" ? 3 : 4,
+    notes,
     base_parts: formatDims(baseUV),
     overlay_parts: formatDims(overUV),
   };
