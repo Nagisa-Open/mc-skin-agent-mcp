@@ -14,6 +14,7 @@ Instead of passing verbose 8×8 RGBA arrays in multiple calls (like `mc-ai-skin-
 | `create_skin` | Generates a 64×64 (`modern`) or 64×32 (`legacy`) PNG and a 4-view 3D preview PNG in a single call |
 | `edit_skin` | Replaces specific parts (or sparse rows) of an existing 64×64 or 64×32 PNG and regenerates the preview (auto-detects format) |
 | `render_skin_preview` | Generates a 4-view 3D preview PNG from any 64×64 or 64×32 PNG (auto-mirrors limbs for legacy) |
+| `convert_skin_model` | Converts any 64×64 or 64×32 PNG between `classic` (4px arms) and `slim` (3px arms) with auto-detection, `center`/`blend`/`edge` resampling strategies, and automatic 3D preview generation (expands `legacy` 64×32 to 64×64 for `slim`) |
 
 ## Requirements
 

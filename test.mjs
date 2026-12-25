@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { decodePng } from "./src/png.mjs";
-import { parseColor } from "./src/uv.mjs";
+import { detectSkinModel, parseColor } from "./src/uv.mjs";
 
 const serverPath = resolve("src/server.mjs");
 const testOut = resolve("test_out");
@@ -48,7 +48,7 @@ try {
   // 2. tools/list
   const list = await rpc("tools/list");
   const names = list.result.tools.map((t) => t.name);
-  assert.deepEqual(names, ["get_skin_spec", "create_skin", "edit_skin", "render_skin_preview"]);
+  assert.deepEqual(names, ["get_skin_spec", "create_skin", "edit_skin", "render_skin_preview", "convert_skin_model"]);
 
   // 3. get_skin_spec (slim, compact default + include_uv)
   const specResp = await rpc("tools/call", { name: "get_skin_spec", arguments: { model: "slim" } });
@@ -279,6 +279,116 @@ try {
     proc.stdin.write(JSON.stringify({ id: 999 }) + "\n");
   });
   assert.equal(badReqResp.error.code, -32600);
+
+  // 12. convert_skin_model: slim -> classic (center / blend / edge), classic -> slim, and legacy -> slim
+  const slimConvSrc = resolve(testOut, "conv_slim.png");
+  const slimCreate = await rpc("tools/call", {
+    name: "create_skin",
+    arguments: {
+      model: "slim",
+      mirror_limbs: true,
+      output_path: slimConvSrc,
+      preview: false,
+      palette: { R: "#FF0000", G: "#00FF00", B: "#0000FF", W: "#FFFFFF" },
+      base: {
+        right_arm_front: Array(12).fill("RGB"),
+        right_arm_back: Array(12).fill("BGR"),
+        right_arm_top: Array(4).fill("RGB"),
+        right_arm_bottom: Array(4).fill("RGB"),
+        right_arm_right: "W",
+        right_arm_left: "R",
+      },
+      overlay: {
+        right_sleeve_front: Array(12).fill("RGB"),
+      },
+    },
+  });
+  assert.ok(!slimCreate.result.isError, slimCreate.result.content[0].text);
+  assert.equal(detectSkinModel(decodePng(readFileSync(slimConvSrc)).rgba, "modern"), "slim");
+
+  // slim -> classic (center)
+  const clsCenterPath = resolve(testOut, "conv_classic_center.png");
+  const s2cCenter = await rpc("tools/call", {
+    name: "convert_skin_model",
+    arguments: { input_path: slimConvSrc, output_path: clsCenterPath, target_model: "classic", strategy: "center" },
+  });
+  assert.ok(!s2cCenter.result.isError, s2cCenter.result.content[0].text);
+  const s2cCenterData = JSON.parse(s2cCenter.result.content[0].text);
+  assert.equal(s2cCenterData.source_model, "slim");
+  assert.equal(s2cCenterData.target_model, "classic");
+  assert.equal(s2cCenterData.converted, true);
+  assert.ok(existsSync(s2cCenterData.preview_path));
+  const cDec = decodePng(readFileSync(clsCenterPath));
+  const cpx = (x, y) => [...cDec.rgba.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
+  assert.equal(detectSkinModel(cDec.rgba, "modern"), "classic");
+  // right_arm_front (44,20..47,20): [R, G, G, B]
+  assert.deepEqual(cpx(44, 20), [255, 0, 0, 255]);
+  assert.deepEqual(cpx(45, 20), [0, 255, 0, 255]);
+  assert.deepEqual(cpx(46, 20), [0, 255, 0, 255]);
+  assert.deepEqual(cpx(47, 20), [0, 0, 255, 255]);
+  // right_arm_left shifted from x=47 -> x=48
+  assert.deepEqual(cpx(48, 20), [255, 0, 0, 255]);
+
+  // slim -> classic (blend)
+  const clsBlendPath = resolve(testOut, "conv_classic_blend.png");
+  const s2cBlend = await rpc("tools/call", {
+    name: "convert_skin_model",
+    arguments: { input_path: slimConvSrc, output_path: clsBlendPath, target_model: "classic", strategy: "blend", preview: false },
+  });
+  assert.ok(!s2cBlend.result.isError, s2cBlend.result.content[0].text);
+  const bDec = decodePng(readFileSync(clsBlendPath));
+  const bpx = (x, y) => [...bDec.rgba.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
+  // col 2 is blend(G, B) = [0, 128, 128, 255]
+  assert.deepEqual(bpx(46, 20), [0, 128, 128, 255]);
+
+  // slim -> classic (edge)
+  const clsEdgePath = resolve(testOut, "conv_classic_edge.png");
+  const s2cEdge = await rpc("tools/call", {
+    name: "convert_skin_model",
+    arguments: { input_path: slimConvSrc, output_path: clsEdgePath, target_model: "classic", strategy: "edge", preview: false },
+  });
+  assert.ok(!s2cEdge.result.isError, s2cEdge.result.content[0].text);
+  const eDec = decodePng(readFileSync(clsEdgePath));
+  const epx = (x, y) => [...eDec.rgba.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
+  // right_arm_front outer is left (x=0), so [R, R, G, B]
+  assert.deepEqual(epx(44, 20), [255, 0, 0, 255]);
+  assert.deepEqual(epx(45, 20), [255, 0, 0, 255]);
+  assert.deepEqual(epx(46, 20), [0, 255, 0, 255]);
+  assert.deepEqual(epx(47, 20), [0, 0, 255, 255]);
+
+  // classic -> slim (auto-detect + clears classic tail columns)
+  const backToSlimPath = resolve(testOut, "conv_back_to_slim.png");
+  const c2s = await rpc("tools/call", {
+    name: "convert_skin_model",
+    arguments: { input_path: clsCenterPath, output_path: backToSlimPath, target_model: "slim", preview: false },
+  });
+  assert.ok(!c2s.result.isError, c2s.result.content[0].text);
+  const c2sData = JSON.parse(c2s.result.content[0].text);
+  assert.equal(c2sData.source_model, "classic");
+  assert.equal(c2sData.target_model, "slim");
+  assert.equal(c2sData.converted, true);
+  const sDec = decodePng(readFileSync(backToSlimPath));
+  const spx = (x, y) => [...sDec.rgba.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
+  assert.equal(detectSkinModel(sDec.rgba, "modern"), "slim");
+  // classic-only tail column (x=54, y=20) must be cleared to transparent
+  assert.deepEqual(spx(54, 20), [0, 0, 0, 0]);
+  assert.deepEqual(spx(47, 20), [255, 0, 0, 255]); // right_arm_left shifted back to x=47
+
+  // legacy 64x32 -> slim (auto-expands to 64x64)
+  const legToSlimPath = resolve(testOut, "conv_leg_to_slim.png");
+  const l2s = await rpc("tools/call", {
+    name: "convert_skin_model",
+    arguments: { input_path: legPath, output_path: legToSlimPath, target_model: "slim", preview: false },
+  });
+  assert.ok(!l2s.result.isError, l2s.result.content[0].text);
+  const l2sData = JSON.parse(l2s.result.content[0].text);
+  assert.equal(l2sData.format, "modern");
+  assert.deepEqual(l2sData.texture_size, [64, 64]);
+  const l2sDec = decodePng(readFileSync(legToSlimPath));
+  assert.equal(l2sDec.height, 64);
+  assert.equal(detectSkinModel(l2sDec.rgba, "modern"), "slim");
+
+
 
   console.log("ALL TESTS PASSED", {
     create_ms: created.elapsed_ms,

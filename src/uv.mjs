@@ -402,6 +402,245 @@ export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, mo
   return { baseApplied, overlayApplied, pixelsPainted };
 }
 
+/**
+ * Detect whether a 64x64 modern skin RGBA buffer uses "slim" (3px arm) or "classic" (4px arm).
+ * Checks the columns that are only used by classic arms (transparent on slim skins).
+ */
+export function detectSkinModel(rgba, format = "modern") {
+  if (format === "legacy" || rgba.length === 64 * 32 * 4) {
+    return "classic";
+  }
+  const hasOpaque = (x0, y0, w, h) => {
+    for (let y = y0; y < y0 + h; y++) {
+      for (let x = x0; x < x0 + w; x++) {
+        if (rgba[(y * 64 + x) * 4 + 3] > 0) return true;
+      }
+    }
+    return false;
+  };
+  // On classic skins, arm back faces end at x+4 (columns x+2..x+3 occupy the slim-unused 2px strip).
+  // right_arm_back: slim [51,20,3,12], classic [52,20,4,12] -> x=54..55
+  // left_arm_back:  slim [43,52,3,12], classic [44,52,4,12] -> x=46..47
+  // overlays follow the same +2 strip offset.
+  if (
+    hasOpaque(54, 20, 2, 12) || // right_arm_back classic tail
+    hasOpaque(46, 52, 2, 12) || // left_arm_back classic tail
+    hasOpaque(54, 36, 2, 12) || // right_sleeve_back classic tail
+    hasOpaque(62, 52, 2, 12) || // left_sleeve_back classic tail
+    hasOpaque(50, 16, 2, 4) ||  // right_arm_bottom classic tail
+    hasOpaque(42, 48, 2, 4) ||  // left_arm_bottom classic tail
+    hasOpaque(50, 32, 2, 4) ||  // right_sleeve_bottom classic tail
+    hasOpaque(58, 48, 2, 4)     // left_sleeve_bottom classic tail
+  ) {
+    return "classic";
+  }
+  return "slim";
+}
+
+function readPixel(rgba, x, y) {
+  const i = (y * 64 + x) * 4;
+  return [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]];
+}
+
+function writePixel(rgba, x, y, c) {
+  const i = (y * 64 + x) * 4;
+  rgba[i] = c[0];
+  rgba[i + 1] = c[1];
+  rgba[i + 2] = c[2];
+  rgba[i + 3] = c[3];
+}
+
+function blendTwoPixels(a, b) {
+  const aa = a[3];
+  const ba = b[3];
+  const outA = Math.round((aa + ba) / 2);
+  if (outA === 0) return [0, 0, 0, 0];
+  const weightSum = aa + ba;
+  return [
+    Math.round((a[0] * aa + b[0] * ba) / weightSum),
+    Math.round((a[1] * aa + b[1] * ba) / weightSum),
+    Math.round((a[2] * aa + b[2] * ba) / weightSum),
+    outA,
+  ];
+}
+
+function copyRect(src, srcRect, dst, dstRect) {
+  const [sx, sy, sw, sh] = srcRect;
+  const [dx, dy] = dstRect;
+  for (let y = 0; y < sh; y++) {
+    for (let x = 0; x < sw; x++) {
+      writePixel(dst, dx + x, dy + y, readPixel(src, sx + x, sy + y));
+    }
+  }
+}
+
+function clearRect(rgba, rect) {
+  const [rx, ry, rw, rh] = rect;
+  for (let y = ry; y < ry + rh; y++) {
+    for (let x = rx; x < rx + rw; x++) {
+      writePixel(rgba, x, y, [0, 0, 0, 0]);
+    }
+  }
+}
+
+/**
+ * Resample a face row from 3px->4px (slim->classic) or 4px->3px (classic->slim).
+ */
+function resampleArmRow(row, srcW, dstW, strategy, isOuterLeft) {
+  const mode = strategy === "auto" ? "center" : strategy;
+
+  if (srcW === 3 && dstW === 4) {
+    if (mode === "blend") {
+      return [row[0], row[1], blendTwoPixels(row[1], row[2]), row[2]];
+    }
+    if (mode === "edge") {
+      // Duplicate the outer edge pixel so the inner seam stays flush with the torso
+      return isOuterLeft
+        ? [row[0], row[0], row[1], row[2]]
+        : [row[0], row[1], row[2], row[2]];
+    }
+    // center (default): duplicate middle column to preserve both outer and inner outlines
+    return [row[0], row[1], row[1], row[2]];
+  }
+
+  if (srcW === 4 && dstW === 3) {
+    if (mode === "blend") {
+      return [row[0], blendTwoPixels(row[1], row[2]), row[3]];
+    }
+    if (mode === "edge") {
+      // Drop the outer edge pixel so the inner seam stays flush with the torso
+      return isOuterLeft
+        ? [row[1], row[2], row[3]]
+        : [row[0], row[1], row[2]];
+    }
+    // center (default): drop the inner-side middle column to keep both borders aligned front/back
+    return isOuterLeft
+      ? [row[0], row[1], row[3]]
+      : [row[0], row[2], row[3]];
+  }
+
+  return row;
+}
+
+/**
+ * Convert a Minecraft skin RGBA buffer between classic (4px arms) and slim (3px arms).
+ * Automatically expands legacy 64x32 skins to modern 64x64 when converting to slim.
+ */
+export function convertSkinModel(srcRgba, {
+  sourceModel = "auto",
+  targetModel,
+  format = "modern",
+  strategy = "auto",
+} = {}) {
+  if (targetModel !== "classic" && targetModel !== "slim") {
+    throw new Error(`Invalid target_model "${targetModel}": expected "classic" or "slim"`);
+  }
+  if (!["auto", "center", "blend", "edge"].includes(strategy)) {
+    throw new Error(`Invalid strategy "${strategy}": expected "auto", "center", "blend", or "edge"`);
+  }
+
+  let effectiveFormat = format;
+  let working = srcRgba;
+
+  if (format === "legacy" || srcRgba.length === 64 * 32 * 4) {
+    if (targetModel === "classic") {
+      return {
+        rgba: new Uint8Array(srcRgba),
+        sourceModel: "classic",
+        targetModel: "classic",
+        format: "legacy",
+        strategy,
+        converted: false,
+      };
+    }
+    // Slim only exists in 64x64 modern format; expand legacy first.
+    working = legacyToModernRgba(srcRgba);
+    effectiveFormat = "modern";
+  }
+
+  const detected = sourceModel === "auto"
+    ? detectSkinModel(working, effectiveFormat)
+    : sourceModel;
+
+  if (detected !== "classic" && detected !== "slim") {
+    throw new Error(`Invalid source_model "${sourceModel}": expected "auto", "classic", or "slim"`);
+  }
+
+  if (detected === targetModel) {
+    return {
+      rgba: new Uint8Array(working),
+      sourceModel: detected,
+      targetModel,
+      format: effectiveFormat,
+      strategy,
+      converted: false,
+    };
+  }
+
+  const srcBase = getBaseUV(detected, "modern");
+  const dstBase = getBaseUV(targetModel, "modern");
+  const srcOver = getOverlayUV(detected, "modern");
+  const dstOver = getOverlayUV(targetModel, "modern");
+  const out = new Uint8Array(working);
+
+  // Clear the full 16x16 classic bounding box area for each arm group so no stale tail pixels remain.
+  const armGroups = [
+    { prefix: "right_arm", srcMap: srcBase, dstMap: dstBase, box: [40, 16, 16, 16] },
+    { prefix: "left_arm",  srcMap: srcBase, dstMap: dstBase, box: [32, 48, 16, 16] },
+    { prefix: "right_arm", srcMap: srcOver, dstMap: dstOver, box: [40, 32, 16, 16] },
+    { prefix: "left_arm",  srcMap: srcOver, dstMap: dstOver, box: [48, 48, 16, 16] },
+  ];
+
+  // Outer side in UV x=0 depends on limb and face orientation.
+  const outerLeftMap = {
+    right_arm_front: true,
+    right_arm_back: false,
+    right_arm_top: true,
+    right_arm_bottom: true,
+    left_arm_front: false,
+    left_arm_back: true,
+    left_arm_top: false,
+    left_arm_bottom: false,
+  };
+
+  for (const { prefix, srcMap, dstMap, box } of armGroups) {
+    clearRect(out, box);
+
+    // Side faces have width 4 in both classic and slim; copy directly to updated UV coordinates.
+    for (const face of ["right", "left"]) {
+      const key = `${prefix}_${face}`;
+      copyRect(working, srcMap[key], out, dstMap[key]);
+    }
+
+    // Front/back/top/bottom change width between 3px and 4px.
+    for (const face of ["front", "back", "top", "bottom"]) {
+      const key = `${prefix}_${face}`;
+      const [sx, sy, sw, sh] = srcMap[key];
+      const [dx, dy, dw] = dstMap[key];
+      const isOuterLeft = outerLeftMap[key];
+      for (let y = 0; y < sh; y++) {
+        const row = [];
+        for (let x = 0; x < sw; x++) {
+          row.push(readPixel(working, sx + x, sy + y));
+        }
+        const resampled = resampleArmRow(row, sw, dw, strategy, isOuterLeft);
+        for (let x = 0; x < dw; x++) {
+          writePixel(out, dx + x, dy + y, resampled[x]);
+        }
+      }
+    }
+  }
+
+  return {
+    rgba: out,
+    sourceModel: detected,
+    targetModel,
+    format: effectiveFormat,
+    strategy,
+    converted: true,
+  };
+}
+
 export function getSkinSpec(model = "classic", format = "modern", { includeUv = false } = {}) {
   const isLegacy = format === "legacy";
   const effectiveModel = isLegacy ? "classic" : model;

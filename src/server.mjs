@@ -9,7 +9,7 @@ import { dirname, resolve, join } from "node:path";
 import { createInterface } from "node:readline";
 import { randomBytes } from "node:crypto";
 import { decodePng, encodePng, upscaleNearest } from "./png.mjs";
-import { applySkinParts, getSkinSpec } from "./uv.mjs";
+import { applySkinParts, convertSkinModel, getSkinSpec } from "./uv.mjs";
 import { renderPreviewSheet } from "./preview.mjs";
 
 const SERVER_NAME = "t3-mc-skin";
@@ -133,6 +133,28 @@ const TOOLS = [
         input_path: { type: "string", description: "Path to an existing 64x64 PNG skin." },
         output_path: { type: "string", description: "Optional preview PNG path." },
         model: { type: "string", enum: ["classic", "slim"], default: "classic" },
+      },
+    },
+  },
+  {
+    name: "convert_skin_model",
+    description:
+      "Convert an existing Minecraft skin PNG between classic (4px arms) and slim (3px arms), including auto-detection and optional column interpolation/duplication. Legacy 64x32 skins are expanded to 64x64 when converting to slim.",
+    inputSchema: {
+      type: "object",
+      required: ["input_path", "target_model"],
+      properties: {
+        input_path: { type: "string", description: "Path to an existing 64x64 or 64x32 PNG skin." },
+        output_path: { type: "string", description: "Optional output PNG path. Defaults to <input>_<target_model>.png." },
+        target_model: { type: "string", enum: ["classic", "slim"], description: "Target arm model." },
+        source_model: { type: "string", enum: ["auto", "classic", "slim"], default: "auto", description: "Source arm model (auto detects from classic-only UV tail columns)." },
+        strategy: {
+          type: "string",
+          enum: ["auto", "center", "blend", "edge"],
+          default: "auto",
+          description: "Resampling strategy: center (keeps both borders), blend (averages middle pixels with premultiplied alpha), edge (duplicates/drops outer column).",
+        },
+        preview: { type: "boolean", default: true, description: "Also write a 4-angle orthographic 3D preview PNG next to the converted skin." },
       },
     },
   },
@@ -280,6 +302,48 @@ function handleToolCall(name, args = {}) {
       format,
       elapsed_ms: Math.round((performance.now() - t0) * 100) / 100,
     };
+  }
+
+  if (name === "convert_skin_model") {
+    const inputPath = resolve(args.input_path);
+    const targetModel = args.target_model;
+    const sourceModel = args.source_model ?? "auto";
+    const strategy = args.strategy ?? "auto";
+    const decoded = decodePng(readFileSync(inputPath));
+    if (decoded.width !== 64 || (decoded.height !== 64 && decoded.height !== 32)) {
+      throw new Error(`Expected 64x64 or 64x32 skin PNG, got ${decoded.width}x${decoded.height}`);
+    }
+    const inFormat = decoded.height === 32 ? "legacy" : "modern";
+    const conv = convertSkinModel(decoded.rgba, {
+      sourceModel,
+      targetModel,
+      format: inFormat,
+      strategy,
+    });
+    const outPath = args.output_path ? resolve(args.output_path) : siblingPath(inputPath, `_${targetModel}`);
+    const outH = conv.format === "legacy" ? 32 : 64;
+    ensureParentDir(outPath);
+    writeFileSync(outPath, encodePng(64, outH, conv.rgba));
+
+    const result = {
+      skin_path: outPath,
+      source_model: conv.sourceModel,
+      target_model: conv.targetModel,
+      format: conv.format,
+      texture_size: [64, outH],
+      strategy: conv.strategy,
+      converted: conv.converted,
+    };
+
+    if (args.preview !== false) {
+      const previewPath = siblingPath(outPath, "_preview");
+      const sheet = renderPreviewSheet(conv.rgba, { model: conv.targetModel, format: conv.format });
+      writeFileSync(previewPath, encodePng(sheet.width, sheet.height, sheet.rgba));
+      result.preview_path = previewPath;
+    }
+
+    result.elapsed_ms = Math.round((performance.now() - t0) * 100) / 100;
+    return result;
   }
 
   throw new Error(`Unknown tool: ${name}`);

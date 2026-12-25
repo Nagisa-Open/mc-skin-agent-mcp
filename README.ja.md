@@ -14,6 +14,7 @@ T3 Code・AIエージェント向けのゼロ依存（Node.js 標準モジュー
 | `create_skin` | 1回の呼び出しで 64×64（`modern`）または 64×32（`legacy`）PNG と4視点3DプレビューPNGを生成 |
 | `edit_skin` | 既存 64×64 / 64×32 PNG の一部（行単位の疎パッチ含む）だけ差し替えて再プレビュー（サイズは自動判定） |
 | `render_skin_preview` | 任意の 64×64 / 64×32 PNG から4視点3DプレビューPNGを生成（旧形式は左右反転を自動反映） |
+| `convert_skin_model` | 既存の 64×64 / 64×32 PNG を `classic`（腕幅4px）⇄ `slim`（腕幅3px）に相互変換。自動判定・補完/縮小戦略（`center` / `blend` / `edge`）・4視点3Dプレビュー生成に対応（`legacy` 64×32 → `slim` は自動で 64×64 に展開） |
 
 ## 動作要件
 
