@@ -187,27 +187,32 @@ export function renderView(texRgba, {
 /**
  * Render a 4-view horizontal preview sheet: Front, 3/4 Front-Left, Back, 3/4 Back-Right.
  */
-export function renderPreviewSheet(texRgba, { model = "classic", format = "modern", bg = [24, 26, 32, 255] } = {}) {
-  const angles = [
+export function renderPreviewSheet(texRgba, { model = "classic", format = "modern", bg = [24, 26, 32, 255], quality = "standard" } = {}) {
+  const allAngles = [
     { yaw: 0, pitch: 4 },
     { yaw: 34, pitch: 12 },
     { yaw: 180, pitch: 4 },
     { yaw: -146, pitch: 12 },
   ];
-  const vw = 220;
-  const vh = 340;
-  const views = angles.map((a) =>
-    renderView(texRgba, { model, format, yaw: a.yaw, pitch: a.pitch, width: vw, height: vh, scale: 8.6, bg, ss: 2 })
-  );
-  const totalW = vw * views.length;
+  const angles = quality === "fast" ? [allAngles[1], allAngles[3]] : allAngles;
+  const resolution = quality === "high" ? 2 : 1;
+  const vw = 220 * resolution;
+  const vh = 340 * resolution;
+  const renderTex = format === "legacy" || texRgba.length === 64 * 32 * 4
+    ? legacyToModernRgba(texRgba) : texRgba;
+  const totalW = vw * angles.length;
   const sheet = new Uint8Array(totalW * vh * 4);
-  for (let i = 0; i < views.length; i++) {
-    const v = views[i].rgba;
+  for (const [i, angle] of angles.entries()) {
+    const { rgba } = renderView(renderTex, {
+      model: renderTex === texRgba ? model : "classic",
+      ...angle, width: vw, height: vh, scale: 8.6 * resolution, bg,
+      ss: quality === "fast" ? 1 : 2,
+    });
     const xOff = i * vw;
     for (let y = 0; y < vh; y++) {
       const srcStart = y * vw * 4;
       const dstStart = (y * totalW + xOff) * 4;
-      sheet.set(v.subarray(srcStart, srcStart + vw * 4), dstStart);
+      sheet.set(rgba.subarray(srcStart, srcStart + vw * 4), dstStart);
     }
   }
   return { width: totalW, height: vh, rgba: sheet };

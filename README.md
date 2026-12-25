@@ -15,6 +15,43 @@ Instead of passing verbose 8×8 RGBA arrays in multiple calls (like [`mc-ai-skin
 | `edit_skin` | Replaces specific parts (or sparse rows) of an existing 64×64 or 64×32 PNG and regenerates the preview (auto-detects format) |
 | `render_skin_preview` | Generates a 4-view 3D preview PNG from any 64×64 or 64×32 PNG (auto-mirrors limbs for legacy) |
 | `convert_skin_model` | Converts any 64×64 or 64×32 PNG between `classic` (4px arms) and `slim` (3px arms) with auto-detection, `center`/`blend`/`edge` resampling strategies, and automatic 3D preview generation (expands `legacy` 64×32 to 64×64 for `slim`) |
+| `inspect_skin` | Reads selected base or overlay faces as a palette and pixel grids for targeted edits |
+
+### Working with existing skins
+
+Use a 64×64 or 64×32 PNG on the machine running the MCP server. The decoder supports grayscale, RGB, indexed and alpha PNGs, including packed samples, color-key transparency and Adam7 interlacing. Samples above 8 bits are reduced to 8 bits per channel.
+
+Editing, previewing, inspecting and converting use the alpha channel to infer arm width. For a known model, pass `model: "slim"` or `model: "classic"`, or use `source_model` when converting. Set it explicitly if a modern texture has opaque pixels in unused areas or transparent pixels on the Classic arm edges. Legacy 64×32 skins always use Classic geometry. When editing, an explicit `format` must match the PNG dimensions.
+
+Each PNG is staged in its destination directory before it is published. Use a filesystem that supports hard links. Files at output paths are protected by default. Use `overwrite: true` to replace existing outputs, including a preview from an earlier call. `edit_skin` edits the input in place when `output_path` is omitted or points to the same file by its original path. Pass a different `output_path` to save a copy. Preview and conversion tools reject destinations that point to the input skin.
+
+| `preview_quality` | Output |
+|---|---|
+| `off` | Skip the preview |
+| `fast` | Two angled views, 440×340 |
+| `standard` (default) | Four views with 2× supersampling, 880×340 |
+| `high` | Four views with 2× supersampling, 1760×680 |
+
+Existing calls with `preview: false` still skip the preview.
+
+### Inspecting a face
+
+```json
+{
+  "input_path": "examples/sample-skin.png",
+  "parts": ["head_front", "right_arm_front"]
+}
+```
+
+The response includes the detected model, the requested grids and their shared palette. Copy those grids and the palette into `edit_skin` to edit selected pixels. Use `layer: "overlay"` for hats, sleeves and other overlay faces. When the selection has more than 62 distinct colors, `inspect_skin` returns zero-based palette indices so it can preserve every color.
+
+### Slim to Classic example
+
+| Slim (3 px arms) | Classic (4 px arms, `center`) |
+|---|---|
+| ![Slim sample preview](examples/slim.png) | ![Classic conversion preview](examples/classic.png) |
+
+Run `convert_skin_model` with `{"input_path":"examples/sample-skin.png","target_model":"classic","preview_quality":"fast"}` to recreate the conversion.
 
 ## Requirements
 

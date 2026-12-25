@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { decodePng } from "./src/png.mjs";
+import { decodePng, encodePng } from "./src/png.mjs";
 import { detectSkinModel, parseColor } from "./src/uv.mjs";
 
 const serverPath = resolve("src/server.mjs");
-const testOut = resolve("test_out");
-rmSync(testOut, { recursive: true, force: true });
+const testOut = mkdtempSync(resolve("test_out-"));
 
 const proc = spawn(process.execPath, [serverPath], {
   stdio: ["pipe", "pipe", "inherit"],
@@ -16,6 +15,10 @@ const proc = spawn(process.execPath, [serverPath], {
 let nextId = 1;
 const pending = new Map();
 let buf = "";
+proc.on("exit", () => {
+  for (const { reject } of pending.values()) reject(new Error("MCP server exited"));
+  pending.clear();
+});
 
 proc.stdout.on("data", (chunk) => {
   buf += chunk.toString("utf8");
@@ -26,7 +29,7 @@ proc.stdout.on("data", (chunk) => {
     if (!line) continue;
     const msg = JSON.parse(line);
     if (msg.id && pending.has(msg.id)) {
-      pending.get(msg.id)(msg);
+      pending.get(msg.id).resolve(msg);
       pending.delete(msg.id);
     }
   }
@@ -34,21 +37,34 @@ proc.stdout.on("data", (chunk) => {
 
 function rpc(method, params = {}) {
   const id = nextId++;
-  return new Promise((res) => {
-    pending.set(id, res);
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
     proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
   });
+}
+
+async function tool(name, args, error) {
+  const { result } = await rpc("tools/call", { name, arguments: args });
+  const value = result.content[0].text;
+  if (error) {
+    assert.equal(result.isError, true, value);
+    assert.match(value, error);
+    return;
+  }
+  assert.ok(!result.isError, value);
+  return JSON.parse(value);
 }
 
 try {
   // 1. initialize
   const init = await rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0" } });
-  assert.equal(init.result.serverInfo.name, "t3-mc-skin");
+  const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+  assert.deepEqual(init.result.serverInfo, { name: pkg.name, version: pkg.version });
 
   // 2. tools/list
   const list = await rpc("tools/list");
   const names = list.result.tools.map((t) => t.name);
-  assert.deepEqual(names, ["get_skin_spec", "create_skin", "edit_skin", "render_skin_preview", "convert_skin_model"]);
+  assert.deepEqual(names, ["get_skin_spec", "create_skin", "edit_skin", "render_skin_preview", "convert_skin_model", "inspect_skin"]);
 
   // 3. get_skin_spec (slim, compact default + include_uv)
   const specResp = await rpc("tools/call", { name: "get_skin_spec", arguments: { model: "slim" } });
@@ -160,6 +176,7 @@ try {
     name: "edit_skin",
     arguments: {
       input_path: skinPath,
+      overwrite: true,
       palette: { R: "#FF0000" },
       overlay: {
         jacket_front: {
@@ -217,7 +234,7 @@ try {
 
   const legEditResp = await rpc("tools/call", {
     name: "edit_skin",
-    arguments: { input_path: legPath, palette: { B: "#0000FF" }, base: { head_top: "B" } },
+    arguments: { input_path: legPath, palette: { B: "#0000FF" }, base: { head_top: "B" }, preview: false },
   });
   assert.ok(!legEditResp.result.isError, legEditResp.result.content[0].text);
 
@@ -370,6 +387,7 @@ try {
   const sDec = decodePng(readFileSync(backToSlimPath));
   const spx = (x, y) => [...sDec.rgba.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
   assert.equal(detectSkinModel(sDec.rgba, "modern"), "slim");
+  assert.deepEqual(sDec.rgba, decodePng(readFileSync(slimConvSrc)).rgba);
   // classic-only tail column (x=54, y=20) must be cleared to transparent
   assert.deepEqual(spx(54, 20), [0, 0, 0, 0]);
   assert.deepEqual(spx(47, 20), [255, 0, 0, 255]); // right_arm_left shifted back to x=47
@@ -383,19 +401,79 @@ try {
   assert.ok(!l2s.result.isError, l2s.result.content[0].text);
   const l2sData = JSON.parse(l2s.result.content[0].text);
   assert.equal(l2sData.format, "modern");
+  assert.equal(l2sData.source_model, "classic");
+  assert.equal(l2sData.converted, true);
   assert.deepEqual(l2sData.texture_size, [64, 64]);
   const l2sDec = decodePng(readFileSync(legToSlimPath));
   assert.equal(l2sDec.height, 64);
   assert.equal(detectSkinModel(l2sDec.rgba, "modern"), "slim");
 
+  const legacyBefore = readFileSync(legPath);
+  await tool("edit_skin", {
+    input_path: legPath, palette: {}, base: { left_arm_front: "#fff" }, format: "modern",
+  }, /does not match/);
+  assert.deepEqual(readFileSync(legPath), legacyBefore);
+  await tool("render_skin_preview", {
+    input_path: legPath, output_path: legPath, overwrite: true,
+  }, /overwrite the input/);
+  const hardLink = resolve(testOut, "hardlink.png");
+  linkSync(legPath, hardLink);
+  await tool("render_skin_preview", {
+    input_path: legPath, output_path: hardLink, overwrite: true,
+  }, /overwrite the input/);
+  assert.deepEqual(readFileSync(legPath), legacyBefore);
+  await tool("create_skin", { palette: {}, base: {}, output_path: legPath }, /already exists/);
+  assert.deepEqual(readFileSync(legPath), legacyBefore);
+  const blocked = resolve(testOut, "blocked.png");
+  writeFileSync(resolve(testOut, "blocked_preview.png"), legacyBefore);
+  await tool("create_skin", { palette: {}, base: {}, output_path: blocked }, /already exists/);
+  assert.ok(!existsSync(blocked));
+  await tool("create_skin", { base: {} }, /Missing required argument: palette/);
+  await tool("create_skin", { palette: {}, base: [], preview: false }, /base must be of type object/);
+  await tool("edit_skin", { input_path: legPath, palette: {}, preview: "false" }, /preview must be of type boolean/);
+  await tool("get_skin_spec", { model: "narrow" }, /model must be one of/);
+  assert.throws(() => parseColor("#nope"), /Invalid color/);
 
+  const inspected = await tool("inspect_skin", { input_path: slimConvSrc, parts: ["right_arm_front"] });
+  assert.equal(inspected.model, "slim");
+  assert.equal(inspected.encoding, "grid");
+  assert.deepEqual(inspected.parts.right_arm_front, Array(12).fill("ABC"));
+  assert.deepEqual(inspected.palette, { A: "#ff0000", B: "#00ff00", C: "#0000ff" });
+  const overlayInspect = await tool("inspect_skin", {
+    input_path: slimConvSrc, parts: ["right_sleeve_front"], layer: "overlay", include_palette: false,
+  });
+  assert.equal(overlayInspect.parts.right_sleeve_front[0], "ABC");
+  assert.ok(!("palette" in overlayInspect));
+  const manyColorPath = resolve(testOut, "many-colors.png");
+  const manyColors = new Uint8Array(64 * 64 * 4);
+  for (let y = 8; y < 16; y++) {
+    for (let x = 8; x < 16; x++) manyColors.set([x, y, 17, 128], (y * 64 + x) * 4);
+  }
+  writeFileSync(manyColorPath, encodePng(64, 64, manyColors));
+  const indexed = await tool("inspect_skin", { input_path: manyColorPath, parts: ["head_front"] });
+  assert.equal(indexed.encoding, "indexed");
+  assert.equal(indexed.palette[indexed.parts.head_front[7][7]], "#0f0f1180");
+
+  const slimEditedPath = resolve(testOut, "slim_edited.png");
+  const slimEdit = await tool("edit_skin", {
+    input_path: slimConvSrc, output_path: slimEditedPath, palette: { A: "#A12" },
+    overlay: { right_sleeve_front: { 0: "A.." } }, preview_quality: "off",
+  });
+  assert.equal(slimEdit.model, "slim");
+  assert.ok(!("preview_path" in slimEdit));
+  const slimPreview = await tool("render_skin_preview", { input_path: slimEditedPath, preview_quality: "fast" });
+  assert.equal(slimPreview.model, "slim");
+  assert.equal(decodePng(readFileSync(slimPreview.preview_path)).width, 440);
+  const highPreview = await tool("render_skin_preview", {
+    input_path: slimEditedPath, output_path: resolve(testOut, "high.png"), preview_quality: "high",
+  });
+  assert.equal(decodePng(readFileSync(highPreview.preview_path), { maxWidth: 1760 }).width, 1760);
 
   console.log("ALL TESTS PASSED", {
     create_ms: created.elapsed_ms,
     edit_ms: edited.elapsed_ms,
-    preview_path: created.preview_path,
-    uv_sheet_path: created.uv_sheet_path,
   });
 } finally {
   proc.kill();
+  rmSync(testOut, { recursive: true, force: true });
 }

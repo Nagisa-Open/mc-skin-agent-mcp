@@ -164,7 +164,7 @@ export function parseColor(value, keyLabel = "") {
   if (typeof value === "string") {
     const s = value.trim().toLowerCase();
     if (s === "transparent" || s === "none" || s === ".") return [0, 0, 0, 0];
-    if (s.startsWith("#")) {
+    if (/^#[0-9a-f]+$/.test(s)) {
       const hex = s.slice(1);
       if (hex.length === 3) {
         return [
@@ -248,11 +248,12 @@ function paintGrid(rgba, rect, spec, paletteMap, label) {
   if (spec && typeof spec === "object" && !Array.isArray(spec)) {
     let painted = 0;
     for (const [rowKey, rawRow] of Object.entries(spec)) {
-      const dy = Number(rowKey);
+      const dy = /^(0|[1-9][0-9]*)$/.test(rowKey) ? Number(rowKey) : NaN;
       if (!Number.isInteger(dy) || dy < 0 || dy >= uh) {
         throw new Error(`Part "${label}" sparse row index "${rowKey}" out of range (0..${uh - 1})`);
       }
-      const row = String(rawRow).replace(/\s+/g, "");
+      if (typeof rawRow !== "string") throw new Error(`Part "${label}" row ${dy} must be a string`);
+      const row = rawRow.replace(/\s+/g, "");
       if (row.length !== uw) {
         throw new Error(`Part "${label}" row ${dy} expected width ${uw} (for ${uw}x${uh}), got ${row.length} ("${row}")`);
       }
@@ -283,7 +284,8 @@ function paintGrid(rgba, rect, spec, paletteMap, label) {
 
   let painted = 0;
   for (let dy = 0; dy < uh; dy++) {
-    const row = String(spec[dy]).replace(/\s+/g, "");
+    if (typeof spec[dy] !== "string") throw new Error(`Part "${label}" row ${dy} must be a string`);
+    const row = spec[dy].replace(/\s+/g, "");
     if (row.length !== uw) {
       throw new Error(`Part "${label}" row ${dy} expected width ${uw} (for ${uw}x${uh}), got ${row.length} ("${row}")`);
     }
@@ -347,6 +349,9 @@ export function legacyToModernRgba(legacyRgba) {
  */
 export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, model = "classic", format = "modern", mirrorLimbs = false } = {}) {
   const isLegacy = format === "legacy";
+  if (rgba.length !== 64 * (isLegacy ? 32 : 64) * 4) {
+    throw new Error(`RGBA buffer does not match ${format} skin dimensions`);
+  }
   const paletteMap = buildPaletteMap(palette);
   const baseUV = getBaseUV(model, format);
   const overUV = getOverlayUV(model, format);
@@ -357,7 +362,7 @@ export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, mo
 
   for (const [part, spec] of Object.entries(base)) {
     const rect = baseUV[part];
-    if (!rect) {
+    if (!Object.hasOwn(baseUV, part)) {
       throw new Error(`Unknown base part "${part}" for format "${format}". Use get_skin_spec to list valid part names.`);
     }
     pixelsPainted += paintGrid(rgba, rect, spec, paletteMap, `base.${part}`);
@@ -365,9 +370,9 @@ export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, mo
   }
 
   for (const [rawPart, spec] of Object.entries(overlay)) {
-    const part = OVERLAY_ALIASES[rawPart] ?? rawPart;
+    const part = Object.hasOwn(OVERLAY_ALIASES, rawPart) ? OVERLAY_ALIASES[rawPart] : rawPart;
     const rect = overUV[part];
-    if (!rect) {
+    if (!Object.hasOwn(overUV, part)) {
       throw new Error(`Unknown overlay part "${rawPart}" for format "${format}". Use get_skin_spec to list valid part names.`);
     }
     pixelsPainted += paintGrid(rgba, rect, spec, paletteMap, `overlay.${rawPart}`);
@@ -400,6 +405,40 @@ export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, mo
   }
 
   return { baseApplied, overlayApplied, pixelsPainted };
+}
+
+const INSPECTION_KEYS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+export function inspectSkin(rgba, { model, format, layer, parts, includePalette }) {
+  const uv = layer === "overlay" ? getOverlayUV(model, format) : getBaseUV(model, format);
+  const colors = new Map();
+  const grids = {};
+  for (const name of parts) {
+    const part = layer === "overlay" && Object.hasOwn(OVERLAY_ALIASES, name) ? OVERLAY_ALIASES[name] : name;
+    if (!Object.hasOwn(uv, part)) throw new Error(`Unknown ${layer} part "${name}" for format "${format}"`);
+    const [x, y, width, height] = uv[part];
+    grids[name] = Array.from({ length: height }, (_, dy) =>
+      Array.from({ length: width }, (_, dx) => {
+        const i = ((y + dy) * 64 + x + dx) * 4;
+        const end = i + (rgba[i + 3] === 255 ? 3 : 4);
+        const hex = "#" + Buffer.from(rgba.subarray(i, end)).toString("hex");
+        if (!colors.has(hex)) colors.set(hex, colors.size);
+        return colors.get(hex);
+      })
+    );
+  }
+  const indexed = colors.size > INSPECTION_KEYS.length;
+  const result = { model, format, layer, encoding: indexed ? "indexed" : "grid", parts: grids };
+  if (!indexed) {
+    for (const name of Object.keys(grids)) {
+      grids[name] = grids[name].map((row) => row.map((i) => INSPECTION_KEYS[i]).join(""));
+    }
+  }
+  if (includePalette) {
+    result.palette = indexed ? [...colors.keys()] :
+      Object.fromEntries([...colors].map(([hex, i]) => [INSPECTION_KEYS[i], hex]));
+  }
+  return result;
 }
 
 /**
@@ -542,7 +581,12 @@ export function convertSkinModel(srcRgba, {
   let effectiveFormat = format;
   let working = srcRgba;
 
-  if (format === "legacy" || srcRgba.length === 64 * 32 * 4) {
+  const isLegacy = format === "legacy" || srcRgba.length === 64 * 32 * 4;
+  if (!["auto", "classic", "slim"].includes(sourceModel)) {
+    throw new Error(`Invalid source_model "${sourceModel}": expected "auto", "classic", or "slim"`);
+  }
+  if (isLegacy) {
+    if (sourceModel === "slim") throw new Error("A 64x32 legacy skin always uses the classic model");
     if (targetModel === "classic") {
       return {
         rgba: new Uint8Array(srcRgba),
@@ -558,13 +602,8 @@ export function convertSkinModel(srcRgba, {
     effectiveFormat = "modern";
   }
 
-  const detected = sourceModel === "auto"
-    ? detectSkinModel(working, effectiveFormat)
-    : sourceModel;
-
-  if (detected !== "classic" && detected !== "slim") {
-    throw new Error(`Invalid source_model "${sourceModel}": expected "auto", "classic", or "slim"`);
-  }
+  const detected = isLegacy ? "classic" :
+    sourceModel === "auto" ? detectSkinModel(srcRgba, format) : sourceModel;
 
   if (detected === targetModel) {
     return {
