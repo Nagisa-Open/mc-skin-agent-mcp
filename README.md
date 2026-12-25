@@ -1,19 +1,53 @@
 # mc-skin-agent-mcp
 
-T3 Code 向けのゼロ依存（Node.js 標準モジュールのみ）Minecraft 64×64 スキン生成 MCP サーバーです。
+[English](README.md) | [日本語](README.ja.md)
 
-`mc-ai-skin-mcp` の遅さ・作りにくさのボトルネックだった「8×8 RGBA 配列の分割送信」を廃止し、**パレット＋文字グリッド・1回一括生成・実寸UV・オーバーレイ層・classic/slim対応・4視点3Dプレビュー自動生成** を備えています。
+A zero-dependency (Node.js built-ins only) Minecraft 64×64 skin generator MCP server built for AI agents and T3 Code.
 
-## ツール一覧
+Instead of passing verbose 8×8 RGBA arrays in multiple calls (like `mc-ai-skin-mcp`), this server supports **palette + character grids, single-call generation, exact UV mapping, overlay layers, `classic`/`slim` models, and automatic 4-view 3D preview generation**.
 
-| ツール | 役割 |
+## Tools
+
+| Tool | Description |
 |---|---|
-| `get_skin_spec` | `classic` / `slim` の全部位名・実寸サイズ・入力ルールを返す |
-| `create_skin` | 1回の呼び出しで64×64 PNG（ベース層＋オーバーレイ層）と4視点3DプレビューPNGを生成 |
-| `edit_skin` | 既存64×64 PNGの一部だけ差し替えて再プレビュー |
-| `render_skin_preview` | 任意の64×64 PNGから4視点3DプレビューPNGを生成 |
+| `get_skin_spec` | Returns all part names, exact dimensions, and input rules for `classic` / `slim` |
+| `create_skin` | Generates a 64×64 PNG (base + overlay layers) and a 4-view 3D preview PNG in a single call |
+| `edit_skin` | Replaces specific parts of an existing 64×64 PNG and regenerates the preview |
+| `render_skin_preview` | Generates a 4-view 3D preview PNG from any 64×64 PNG |
 
-## 入力例（`create_skin`）
+## Requirements
+
+- Node.js >= 18
+
+## Setup
+
+Clone the repository:
+
+```bash
+git clone https://github.com/Nagisa-Open/mc-skin-agent-mcp.git
+cd mc-skin-agent-mcp
+```
+
+Run tests:
+
+```bash
+npm test
+```
+
+### MCP Client Configuration
+
+```json
+{
+  "mcpServers": {
+    "mc-skin-agent-mcp": {
+      "command": "node",
+      "args": ["/path/to/mc-skin-agent-mcp/src/server.mjs"]
+    }
+  }
+}
+```
+
+## Example Input (`create_skin`)
 
 ```json
 {
