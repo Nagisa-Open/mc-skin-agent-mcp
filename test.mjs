@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { decodePng } from "./src/png.mjs";
+import { parseColor } from "./src/uv.mjs";
 
 const serverPath = resolve("src/server.mjs");
 const testOut = resolve("test_out");
@@ -219,6 +220,65 @@ try {
     arguments: { input_path: legPath, palette: { B: "#0000FF" }, base: { head_top: "B" } },
   });
   assert.ok(!legEditResp.result.isError, legEditResp.result.content[0].text);
+
+  // 8. Validation tests: parseColor range & decodePng guards
+  assert.throws(() => parseColor([256, 0, 0], "bad"), /out of range/);
+  assert.throws(() => parseColor([-1, 0, 0, 255], "bad"), /out of range/);
+  assert.throws(() => parseColor([1.5, 0, 0], "bad"), /out of range/);
+  assert.deepEqual(parseColor([10, 20, 30], "ok"), [10, 20, 30, 255]);
+  assert.throws(() => decodePng(Buffer.from("not a png")), /Invalid PNG signature/);
+  const truncated = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+  assert.throws(() => decodePng(truncated), /Truncated PNG/);
+
+  // 9. mirror_limbs preserves explicit left face and mirrors right_arm/right_leg sides + overlay
+  const mirrorPath = resolve(testOut, "mirror_test.png");
+  const mirrorResp = await rpc("tools/call", {
+    name: "create_skin",
+    arguments: {
+      model: "slim",
+      mirror_limbs: true,
+      output_path: mirrorPath,
+      preview: false,
+      palette: { R: "#FF0000", G: "#00FF00", B: "#0000FF", Y: "#FFFF00" },
+      base: {
+        right_arm_right: "R",
+        right_arm_left: "G",
+        left_arm_front: "B", // explicit left face must NOT be overwritten
+      },
+      overlay: {
+        right_sleeve_front: "Y",
+      },
+    },
+  });
+  assert.ok(!mirrorResp.result.isError, mirrorResp.result.content[0].text);
+  const mirrorDec = decodePng(readFileSync(mirrorPath));
+  const px = (x, y) => [...mirrorDec.rgba.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
+  // left_arm_left (39, 52) mirrors right_arm_right (R)
+  assert.deepEqual(px(39, 52), [0xff, 0x00, 0x00, 0xff]);
+  // left_arm_right (32, 52) mirrors right_arm_left (G)
+  assert.deepEqual(px(32, 52), [0x00, 0xff, 0x00, 0xff]);
+  // explicit left_arm_front (36, 52) stays B
+  assert.deepEqual(px(36, 52), [0x00, 0x00, 0xff, 0xff]);
+  // mirrored left_sleeve_front (52, 52) gets Y
+  assert.deepEqual(px(52, 52), [0xff, 0xff, 0x00, 0xff]);
+
+  // 10. Unsupported protocolVersion falls back to default
+  const protoResp = await rpc("initialize", { protocolVersion: "1999-01-01", capabilities: {}, clientInfo: { name: "test", version: "1.0" } });
+  assert.equal(protoResp.result.protocolVersion, "2025-03-26");
+
+  // 11. Invalid JSON-RPC request returns -32600 (not -32700)
+  const badReqResp = await new Promise((res) => {
+    const onData = (chunk) => {
+      const text = chunk.toString("utf8");
+      if (text.includes("-32600")) {
+        proc.stdout.off("data", onData);
+        res(JSON.parse(text.trim()));
+      }
+    };
+    proc.stdout.on("data", onData);
+    proc.stdin.write(JSON.stringify({ id: 999 }) + "\n");
+  });
+  assert.equal(badReqResp.error.code, -32600);
 
   console.log("ALL TESTS PASSED", {
     create_ms: created.elapsed_ms,

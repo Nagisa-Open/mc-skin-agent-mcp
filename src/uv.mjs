@@ -150,9 +150,16 @@ const OVERLAY_ALIASES = {
  */
 export function parseColor(value, keyLabel = "") {
   if (Array.isArray(value)) {
-    if (value.length === 3) return [value[0] | 0, value[1] | 0, value[2] | 0, 255];
-    if (value.length === 4) return [value[0] | 0, value[1] | 0, value[2] | 0, value[3] | 0];
-    throw new Error(`Invalid RGBA array for palette key "${keyLabel}": ${JSON.stringify(value)}`);
+    if (value.length !== 3 && value.length !== 4) {
+      throw new Error(`Invalid RGBA array for palette key "${keyLabel}": ${JSON.stringify(value)}`);
+    }
+    const channels = value.length === 3 ? [value[0], value[1], value[2], 255] : value;
+    for (const c of channels) {
+      if (typeof c !== "number" || !Number.isInteger(c) || c < 0 || c > 255) {
+        throw new Error(`RGBA channel out of range (0..255 integer) for palette key "${keyLabel}": ${JSON.stringify(value)}`);
+      }
+    }
+    return [channels[0], channels[1], channels[2], channels[3]];
   }
   if (typeof value === "string") {
     const s = value.trim().toLowerCase();

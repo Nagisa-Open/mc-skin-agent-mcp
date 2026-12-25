@@ -74,11 +74,16 @@ function paethPredictor(a, b, c) {
 /**
  * Decode a non-interlaced 8-bit PNG Buffer (RGB, RGBA, Grayscale, GrayAlpha, or Indexed) to RGBA.
  */
-export function decodePng(buf) {
-  if (buf.length < 8 || !buf.subarray(0, 8).equals(PNG_SIGNATURE)) {
+export function decodePng(buf, { maxWidth = 1024, maxHeight = 1024 } = {}) {
+  if (!Buffer.isBuffer(buf) && !(buf instanceof Uint8Array)) {
+    throw new Error("Invalid PNG input: expected Buffer or Uint8Array");
+  }
+  const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (b.length < 8 || !b.subarray(0, 8).equals(PNG_SIGNATURE)) {
     throw new Error("Invalid PNG signature");
   }
   let offset = 8;
+  let hasIhdr = false;
   let width = 0;
   let height = 0;
   let bitDepth = 0;
@@ -88,18 +93,31 @@ export function decodePng(buf) {
   let trns = null;
   const idatChunks = [];
 
-  while (offset < buf.length) {
-    const len = buf.readUInt32BE(offset);
-    const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
-    const data = buf.subarray(offset + 8, offset + 8 + len);
+  while (offset < b.length) {
+    if (offset + 12 > b.length) {
+      throw new Error("Truncated PNG chunk header");
+    }
+    const len = b.readUInt32BE(offset);
+    if (offset + 12 + len > b.length) {
+      throw new Error("Truncated PNG chunk data");
+    }
+    const type = b.subarray(offset + 4, offset + 8).toString("ascii");
+    const data = b.subarray(offset + 8, offset + 8 + len);
     offset += 12 + len;
 
     if (type === "IHDR") {
+      if (len !== 13) {
+        throw new Error(`Invalid IHDR length: expected 13, got ${len}`);
+      }
+      hasIhdr = true;
       width = data.readUInt32BE(0);
       height = data.readUInt32BE(4);
       bitDepth = data[8];
       colorType = data[9];
       interlace = data[12];
+      if (width === 0 || height === 0 || width > maxWidth || height > maxHeight) {
+        throw new Error(`Invalid PNG dimensions: ${width}x${height} (max ${maxWidth}x${maxHeight})`);
+      }
       if (bitDepth !== 8) {
         throw new Error(`Unsupported PNG bit depth: ${bitDepth} (only 8-bit is supported)`);
       }
@@ -107,6 +125,9 @@ export function decodePng(buf) {
         throw new Error("Interlaced PNG is not supported");
       }
     } else if (type === "PLTE") {
+      if (len % 3 !== 0 || len === 0 || len > 768) {
+        throw new Error(`Invalid PLTE length: ${len}`);
+      }
       palette = data;
     } else if (type === "tRNS") {
       trns = data;
@@ -117,14 +138,28 @@ export function decodePng(buf) {
     }
   }
 
+  if (!hasIhdr) {
+    throw new Error("Missing IHDR chunk");
+  }
+  if (idatChunks.length === 0) {
+    throw new Error("Missing IDAT chunk");
+  }
+
   const bppMap = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
   const bpp = bppMap[colorType];
   if (!bpp) {
     throw new Error(`Unsupported PNG color type: ${colorType}`);
   }
+  if (colorType === 3 && !palette) {
+    throw new Error("Missing PLTE chunk for indexed PNG");
+  }
 
-  const inflated = inflateSync(Buffer.concat(idatChunks));
   const stride = width * bpp;
+  const expectedLength = height * (stride + 1);
+  const inflated = inflateSync(Buffer.concat(idatChunks), { maxOutputLength: expectedLength });
+  if (inflated.length !== expectedLength) {
+    throw new Error(`Invalid inflated PNG data length: expected ${expectedLength}, got ${inflated.length}`);
+  }
   const raw = new Uint8Array(height * stride);
 
   let pos = 0;

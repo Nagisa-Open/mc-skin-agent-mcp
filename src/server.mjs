@@ -15,6 +15,7 @@ import { renderPreviewSheet } from "./preview.mjs";
 const SERVER_NAME = "t3-mc-skin";
 const SERVER_VERSION = "1.0.0";
 const DEFAULT_PROTOCOL = "2025-03-26";
+const SUPPORTED_PROTOCOLS = new Set(["2025-03-26", "2024-11-05"]);
 
 const TOOLS = [
   {
@@ -299,11 +300,15 @@ function handleMessage(msg) {
   try {
     if (method === "initialize") {
       const requested = params?.protocolVersion;
+      const protocolVersion =
+        typeof requested === "string" && SUPPORTED_PROTOCOLS.has(requested)
+          ? requested
+          : DEFAULT_PROTOCOL;
       send({
         jsonrpc: "2.0",
         id,
         result: {
-          protocolVersion: typeof requested === "string" ? requested : DEFAULT_PROTOCOL,
+          protocolVersion,
           capabilities: { tools: {} },
           serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
         },
@@ -328,6 +333,14 @@ function handleMessage(msg) {
     if (method === "tools/call") {
       const toolName = params?.name;
       const toolArgs = params?.arguments ?? {};
+      if (typeof toolName !== "string" || !toolArgs || typeof toolArgs !== "object" || Array.isArray(toolArgs)) {
+        send({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: "Invalid params: expected { name: string, arguments?: object }" },
+        });
+        return;
+      }
       try {
         const data = handleToolCall(toolName, toolArgs);
         send({
@@ -368,13 +381,24 @@ const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on("line", (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;
+  let parsed;
   try {
-    handleMessage(JSON.parse(trimmed));
+    parsed = JSON.parse(trimmed);
   } catch (err) {
     send({
       jsonrpc: "2.0",
       id: null,
       error: { code: -32700, message: `Parse error: ${err?.message || String(err)}` },
     });
+    return;
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || typeof parsed.method !== "string") {
+    send({
+      jsonrpc: "2.0",
+      id: parsed && typeof parsed === "object" && "id" in parsed ? parsed.id : null,
+      error: { code: -32600, message: "Invalid Request" },
+    });
+    return;
+  }
+  handleMessage(parsed);
 });
