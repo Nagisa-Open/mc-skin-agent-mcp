@@ -4,7 +4,7 @@
 
 A zero-dependency (Node.js built-ins only) Minecraft 64×64 skin generator MCP server built for AI agents and T3 Code.
 
-Instead of passing verbose 8×8 RGBA arrays in multiple calls (like `mc-ai-skin-mcp`), this server supports **palette + character grids, sparse row patches (`{"row": "..."}`), single-call generation, compact `get_skin_spec` responses, overlay layers, `classic`/`slim` models, legacy 64×32 format (`format: "legacy"`), and automatic 4-view 3D preview generation**.
+Instead of passing verbose 8×8 RGBA arrays in multiple calls (like [`mc-ai-skin-mcp`](https://github.com/xgd16/mc-ai-skin-mcp)), this server supports **palette + character grids, sparse row patches (`{"row": "..."}`), single-call generation, compact `get_skin_spec` responses, overlay layers, `classic`/`slim` models, legacy 64×32 format (`format: "legacy"`), and automatic 4-view 3D preview generation**.
 
 ## Tools
 
@@ -96,3 +96,7 @@ npm test
   }
 }
 ```
+
+## Inspiration
+
+This project was inspired by [xgd16/mc-ai-skin-mcp](https://github.com/xgd16/mc-ai-skin-mcp). Thanks for the great idea!
