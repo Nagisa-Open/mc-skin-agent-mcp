@@ -20,7 +20,7 @@ const TOOLS = [
   {
     name: "get_skin_spec",
     description:
-      "Return exact Minecraft UV part names, dimensions, and input format notes for modern 64x64 (Java 1.8+, classic/slim) or legacy 64x32 (Java 1.7-) skins.",
+      "Return compact skin part dimensions and input rules for modern 64x64 (classic/slim) or legacy 64x32 (Java 1.7-). Set include_uv:true only if raw [x,y,w,h] UV coordinates are needed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -28,13 +28,16 @@ const TOOLS = [
           type: "string",
           enum: ["classic", "slim"],
           default: "classic",
-          description: "Arm model: classic (4px wide) or slim/Alex (3px wide). Ignored for legacy format (always classic).",
         },
         format: {
           type: "string",
           enum: ["modern", "legacy"],
           default: "modern",
-          description: "Skin format: modern (64x64, Java 1.8+) or legacy (64x32, Java 1.7 and earlier).",
+        },
+        include_uv: {
+          type: "boolean",
+          default: false,
+          description: "Include raw [x,y,w,h] UV coordinates (increases output tokens).",
         },
       },
     },
@@ -56,13 +59,13 @@ const TOOLS = [
         base: {
           type: "object",
           description:
-            "Map of base part names (e.g. head_front, body_front, right_arm_front, ...) to either an array of row strings matching exact part dimensions, or a single color key/hex string to solid-fill the face.",
+            "Part map -> row string array, single color key/hex (solid fill), or sparse row map {'rowIdx':'rowStr'} ('.'/'_' keeps existing pixel).",
           additionalProperties: true,
         },
         overlay: {
           type: "object",
           description:
-            "Optional second-layer parts. Accepts canonical names (head_front, body_front, ...) or aliases (hat_front, jacket_front, right_sleeve_front, left_pants_front, ...).",
+            "Optional overlay map (same formats as base; sparse row map recommended for small details). Aliases: hat_*, jacket_*, right/left_sleeve_*, right/left_pants_*.",
           additionalProperties: true,
         },
         model: {
@@ -159,7 +162,7 @@ function handleToolCall(name, args = {}) {
   if (name === "get_skin_spec") {
     const format = args.format === "legacy" ? "legacy" : "modern";
     const model = args.model === "slim" ? "slim" : "classic";
-    return getSkinSpec(model, format);
+    return getSkinSpec(model, format, { includeUv: Boolean(args.include_uv) });
   }
 
   if (name === "create_skin") {
@@ -331,7 +334,7 @@ function handleMessage(msg) {
           jsonrpc: "2.0",
           id,
           result: {
-            content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+            content: [{ type: "text", text: JSON.stringify(data) }],
           },
         });
       } catch (err) {

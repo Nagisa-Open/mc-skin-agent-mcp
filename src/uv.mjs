@@ -211,7 +211,8 @@ export function buildPaletteMap(palette = {}) {
 }
 
 /**
- * Paint a grid (array of strings OR single color char OR "#RRGGBB") into a 64x64 RGBA buffer.
+ * Paint a grid (array of strings OR single color char/"#RRGGBB" OR sparse row map { "0": "...", ... }) into a 64xH RGBA buffer.
+ * For sparse row maps, only specified rows are written and '.' / '_' cells leave existing pixels untouched.
  */
 function paintGrid(rgba, rect, spec, paletteMap, label) {
   const [ux, uy, uw, uh] = rect;
@@ -236,8 +237,38 @@ function paintGrid(rgba, rect, spec, paletteMap, label) {
     return uw * uh;
   }
 
+  // Sparse row map: { "rowIndex": "rowString" } (leaves unspecified rows and '.'/'_' pixels untouched)
+  if (spec && typeof spec === "object" && !Array.isArray(spec)) {
+    let painted = 0;
+    for (const [rowKey, rawRow] of Object.entries(spec)) {
+      const dy = Number(rowKey);
+      if (!Number.isInteger(dy) || dy < 0 || dy >= uh) {
+        throw new Error(`Part "${label}" sparse row index "${rowKey}" out of range (0..${uh - 1})`);
+      }
+      const row = String(rawRow).replace(/\s+/g, "");
+      if (row.length !== uw) {
+        throw new Error(`Part "${label}" row ${dy} expected width ${uw} (for ${uw}x${uh}), got ${row.length} ("${row}")`);
+      }
+      for (let dx = 0; dx < uw; dx++) {
+        const ch = row[dx];
+        if (ch === "." || ch === "_") continue;
+        const color = paletteMap.get(ch);
+        if (!color) {
+          throw new Error(`Unknown palette key "${ch}" in part "${label}" at (${dx}, ${dy})`);
+        }
+        const idx = ((uy + dy) * 64 + (ux + dx)) * 4;
+        rgba[idx] = color[0];
+        rgba[idx + 1] = color[1];
+        rgba[idx + 2] = color[2];
+        rgba[idx + 3] = color[3];
+        painted++;
+      }
+    }
+    return painted;
+  }
+
   if (!Array.isArray(spec)) {
-    throw new Error(`Part "${label}" must be an array of row strings or a single color string`);
+    throw new Error(`Part "${label}" must be an array of row strings, a sparse row map, or a single color string`);
   }
   if (spec.length !== uh) {
     throw new Error(`Part "${label}" expected ${uh} rows (for ${uw}x${uh}), got ${spec.length}`);
@@ -364,40 +395,60 @@ export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, mo
   return { baseApplied, overlayApplied, pixelsPainted };
 }
 
-export function getSkinSpec(model = "classic", format = "modern") {
+export function getSkinSpec(model = "classic", format = "modern", { includeUv = false } = {}) {
   const isLegacy = format === "legacy";
   const effectiveModel = isLegacy ? "classic" : model;
+  const armW = effectiveModel === "slim" ? 3 : 4;
   const baseUV = getBaseUV(effectiveModel, format);
   const overUV = getOverlayUV(effectiveModel, format);
-  const formatDims = (map) => {
-    const out = {};
-    for (const [k, [x, y, w, h]] of Object.entries(map)) {
-      out[k] = { uv: [x, y], width: w, height: h };
-    }
-    return out;
-  };
+
   const notes = [
-    "Pass palette as single-char keys mapped to #RRGGBB, #RRGGBBAA, or [r,g,b,a]. '.' and '_' default to transparent.",
-    "Each part value can be an array of `height` strings (each of length `width`), OR a single color key / hex string to solid-fill the face.",
+    "palette: 1-char key -> #RRGGBB/#RRGGBBAA/[r,g,b,a]. '.'/'_' = transparent.",
+    "part value: row string array | single key/hex (solid fill) | sparse row map {'rowIdx':'rowStr'} ('.'/'_' keeps existing pixel).",
   ];
   if (isLegacy) {
-    notes.push(
-      "Legacy 64x32 format (Minecraft Java 1.7 and earlier): classic 4px arms only; left arm and left leg are automatically mirrored from right arm/leg by the game.",
-      "Legacy overlay supports hat (head_*) only."
-    );
+    notes.push("legacy 64x32: classic 4px arms; left limbs auto-mirrored by game; overlay = hat(head_*) only.");
   } else {
-    notes.push(
-      "Set mirror_limbs: true to automatically mirror right_arm/right_leg to left_arm/left_leg for any unspecified left limb faces.",
-      "Overlay accepts both canonical names (head_front, body_front, ...) and aliases (hat_front, jacket_front, right_sleeve_front, left_pants_front, ...)."
-    );
+    notes.push("mirror_limbs:true mirrors right_arm/leg to unspecified left faces. overlay aliases: hat_*, jacket_*, right/left_sleeve_*, right/left_pants_*.");
   }
+
+  if (includeUv) {
+    const formatDims = (map) => {
+      const out = {};
+      for (const [k, [x, y, w, h]] of Object.entries(map)) {
+        out[k] = [x, y, w, h];
+      }
+      return out;
+    };
+    return {
+      model: effectiveModel,
+      format,
+      size: isLegacy ? [64, 32] : [64, 64],
+      arm_w: armW,
+      notes,
+      uv_format: "[x,y,w,h]",
+      base: formatDims(baseUV),
+      overlay: formatDims(overUV),
+    };
+  }
+
+  // Compact grouped dimensions (omits internal UV coords to save tokens)
+  const armFaces = `${armW}x12(front/back) 4x12(left/right) ${armW}x4(top/bottom)`;
+  const legFaces = "4x12(front/back/left/right) 4x4(top/bottom)";
+  const headFaces = "8x8(top/bottom/front/back/left/right)";
+  const bodyFaces = "8x12(front/back) 4x12(left/right) 8x4(top/bottom)";
+
+  const dims = isLegacy
+    ? { head: headFaces, body: bodyFaces, right_arm: armFaces, right_leg: legFaces }
+    : { head: headFaces, body: bodyFaces, right_arm: armFaces, left_arm: armFaces, right_leg: legFaces, left_leg: legFaces };
+
   return {
     model: effectiveModel,
     format,
-    texture_size: isLegacy ? [64, 32] : [64, 64],
-    arm_width: effectiveModel === "slim" ? 3 : 4,
+    size: isLegacy ? [64, 32] : [64, 64],
+    arm_w: armW,
+    dims,
+    overlay_groups: isLegacy ? ["hat(head_*)"] : ["hat(head_*)", "jacket(body_*)", "right_sleeve(right_arm_*)", "left_sleeve(left_arm_*)", "right_pants(right_leg_*)", "left_pants(left_leg_*)"],
     notes,
-    base_parts: formatDims(baseUV),
-    overlay_parts: formatDims(overUV),
   };
 }

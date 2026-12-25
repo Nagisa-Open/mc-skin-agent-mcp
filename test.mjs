@@ -49,12 +49,18 @@ try {
   const names = list.result.tools.map((t) => t.name);
   assert.deepEqual(names, ["get_skin_spec", "create_skin", "edit_skin", "render_skin_preview"]);
 
-  // 3. get_skin_spec (slim)
+  // 3. get_skin_spec (slim, compact default + include_uv)
   const specResp = await rpc("tools/call", { name: "get_skin_spec", arguments: { model: "slim" } });
-  const spec = JSON.parse(specResp.result.content[0].text);
-  assert.equal(spec.arm_width, 3);
-  assert.equal(spec.base_parts.right_arm_front.width, 3);
-  assert.equal(spec.base_parts.right_arm_front.height, 12);
+  const specText = specResp.result.content[0].text;
+  const spec = JSON.parse(specText);
+  assert.equal(spec.arm_w, 3);
+  assert.ok(spec.dims.right_arm.startsWith("3x12"));
+  assert.ok(!("base" in spec));
+  assert.ok(specText.length < 1000, `Expected compact spec < 1000 chars, got ${specText.length}`);
+
+  const specUvResp = await rpc("tools/call", { name: "get_skin_spec", arguments: { model: "slim", include_uv: true } });
+  const specUv = JSON.parse(specUvResp.result.content[0].text);
+  assert.deepEqual(specUv.base.right_arm_front, [44, 20, 3, 12]);
 
   // 4. create_skin (classic, mirror_limbs, overlay, uv_sheet)
   const skinPath = resolve(testOut, "mando_test.png");
@@ -148,32 +154,26 @@ try {
   const llIdx = (52 * 64 + 20) * 4;
   assert.deepEqual([...decoded.rgba.subarray(llIdx, llIdx + 4)], [0x46, 0x52, 0x5f, 0xff]);
 
-  // 5. edit_skin
+  // 5. edit_skin (using compact sparse row map)
   const editResp = await rpc("tools/call", {
     name: "edit_skin",
     arguments: {
       input_path: skinPath,
       palette: { R: "#FF0000" },
       overlay: {
-        jacket_front: [
-          "........",
-          "...RR...",
-          "...RR...",
-          "........",
-          "........",
-          "........",
-          "........",
-          "........",
-          "........",
-          "........",
-          "........",
-          "........",
-        ],
+        jacket_front: {
+          1: "...RR...",
+          2: "...RR...",
+        },
       },
     },
   });
   assert.ok(!editResp.result.isError, editResp.result.content[0].text);
   const edited = JSON.parse(editResp.result.content[0].text);
+  const editedDecoded = decodePng(readFileSync(skinPath));
+  // jacket_front UV is (20, 36); pixel (23, 37) should be red
+  const rIdx = (37 * 64 + 23) * 4;
+  assert.deepEqual([...editedDecoded.rgba.subarray(rIdx, rIdx + 4)], [0xff, 0x00, 0x00, 0xff]);
 
   // 6. render_skin_preview
   const prevOut = resolve(testOut, "only_preview.png");
@@ -185,13 +185,13 @@ try {
   assert.ok(existsSync(prevOut));
 
   // 7. legacy 64x32 format (get_skin_spec + create_skin + edit_skin + render_skin_preview)
-  const legSpecResp = await rpc("tools/call", { name: "get_skin_spec", arguments: { format: "legacy", model: "slim" } });
+  const legSpecResp = await rpc("tools/call", { name: "get_skin_spec", arguments: { format: "legacy", model: "slim", include_uv: true } });
   const legSpec = JSON.parse(legSpecResp.result.content[0].text);
-  assert.deepEqual(legSpec.texture_size, [64, 32]);
+  assert.deepEqual(legSpec.size, [64, 32]);
   assert.equal(legSpec.model, "classic");
-  assert.ok(!("left_arm_front" in legSpec.base_parts));
-  assert.ok(!("body_front" in legSpec.overlay_parts));
-  assert.ok("head_front" in legSpec.overlay_parts);
+  assert.ok(!("left_arm_front" in legSpec.base));
+  assert.ok(!("body_front" in legSpec.overlay));
+  assert.ok("head_front" in legSpec.overlay);
 
   const legPath = resolve(testOut, "legacy_test.png");
   const legCreateResp = await rpc("tools/call", {
