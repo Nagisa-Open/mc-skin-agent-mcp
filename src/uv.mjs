@@ -1,0 +1,353 @@
+/**
+ * Minecraft 64x64 Skin UV layout (base + overlay) for both classic (4px arm) and slim (3px arm) models.
+ * Follows the official Minecraft 1.8+ skin texture specification.
+ */
+
+export function getBaseUV(model = "classic") {
+  const armW = model === "slim" ? 3 : 4;
+  return {
+    // Head (8x8x8)
+    head_top:    [8, 0, 8, 8],
+    head_bottom: [16, 0, 8, 8],
+    head_right:  [0, 8, 8, 8],
+    head_front:  [8, 8, 8, 8],
+    head_left:   [16, 8, 8, 8],
+    head_back:   [24, 8, 8, 8],
+
+    // Body (8x12x4)
+    body_top:    [20, 16, 8, 4],
+    body_bottom: [28, 16, 8, 4],
+    body_right:  [16, 20, 4, 12],
+    body_front:  [20, 20, 8, 12],
+    body_left:   [28, 20, 4, 12],
+    body_back:   [32, 20, 8, 12],
+
+    // Right Arm (armW x 12 x 4)
+    right_arm_top:    [44, 16, armW, 4],
+    right_arm_bottom: [44 + armW, 16, armW, 4],
+    right_arm_right:  [40, 20, 4, 12],
+    right_arm_front:  [44, 20, armW, 12],
+    right_arm_left:   [44 + armW, 20, 4, 12],
+    right_arm_back:   [48 + armW, 20, armW, 12],
+
+    // Left Arm (armW x 12 x 4)
+    left_arm_top:    [36, 48, armW, 4],
+    left_arm_bottom: [36 + armW, 48, armW, 4],
+    left_arm_right:  [32, 52, 4, 12],
+    left_arm_front:  [36, 52, armW, 12],
+    left_arm_left:   [36 + armW, 52, 4, 12],
+    left_arm_back:   [40 + armW, 52, armW, 12],
+
+    // Right Leg (4x12x4)
+    right_leg_top:    [4, 16, 4, 4],
+    right_leg_bottom: [8, 16, 4, 4],
+    right_leg_right:  [0, 20, 4, 12],
+    right_leg_front:  [4, 20, 4, 12],
+    right_leg_left:   [8, 20, 4, 12],
+    right_leg_back:   [12, 20, 4, 12],
+
+    // Left Leg (4x12x4)
+    left_leg_top:    [20, 48, 4, 4],
+    left_leg_bottom: [24, 48, 4, 4],
+    left_leg_right:  [16, 52, 4, 12],
+    left_leg_front:  [20, 52, 4, 12],
+    left_leg_left:   [24, 52, 4, 12],
+    left_leg_back:   [28, 52, 4, 12],
+  };
+}
+
+export function getOverlayUV(model = "classic") {
+  const armW = model === "slim" ? 3 : 4;
+  return {
+    // Hat (head overlay)
+    head_top:    [40, 0, 8, 8],
+    head_bottom: [48, 0, 8, 8],
+    head_right:  [32, 8, 8, 8],
+    head_front:  [40, 8, 8, 8],
+    head_left:   [48, 8, 8, 8],
+    head_back:   [56, 8, 8, 8],
+
+    // Jacket (body overlay)
+    body_top:    [20, 32, 8, 4],
+    body_bottom: [28, 32, 8, 4],
+    body_right:  [16, 36, 4, 12],
+    body_front:  [20, 36, 8, 12],
+    body_left:   [28, 36, 4, 12],
+    body_back:   [32, 36, 8, 12],
+
+    // Right Sleeve
+    right_arm_top:    [44, 32, armW, 4],
+    right_arm_bottom: [44 + armW, 32, armW, 4],
+    right_arm_right:  [40, 36, 4, 12],
+    right_arm_front:  [44, 36, armW, 12],
+    right_arm_left:   [44 + armW, 36, 4, 12],
+    right_arm_back:   [48 + armW, 36, armW, 12],
+
+    // Left Sleeve
+    left_arm_top:    [52, 48, armW, 4],
+    left_arm_bottom: [52 + armW, 48, armW, 4],
+    left_arm_right:  [48, 52, 4, 12],
+    left_arm_front:  [52, 52, armW, 12],
+    left_arm_left:   [52 + armW, 52, 4, 12],
+    left_arm_back:   [56 + armW, 52, armW, 12],
+
+    // Right Pants
+    right_leg_top:    [4, 32, 4, 4],
+    right_leg_bottom: [8, 32, 4, 4],
+    right_leg_right:  [0, 36, 4, 12],
+    right_leg_front:  [4, 36, 4, 12],
+    right_leg_left:   [8, 36, 4, 12],
+    right_leg_back:   [12, 36, 4, 12],
+
+    // Left Pants
+    left_leg_top:    [4, 48, 4, 4],
+    left_leg_bottom: [8, 48, 4, 4],
+    left_leg_right:  [0, 52, 4, 12],
+    left_leg_front:  [4, 52, 4, 12],
+    left_leg_left:   [8, 52, 4, 12],
+    left_leg_back:   [12, 52, 4, 12],
+  };
+}
+
+// Friendly aliases for overlay part names
+const OVERLAY_ALIASES = {
+  hat_top: "head_top", hat_bottom: "head_bottom", hat_right: "head_right",
+  hat_front: "head_front", hat_left: "head_left", hat_back: "head_back",
+  jacket_top: "body_top", jacket_bottom: "body_bottom", jacket_right: "body_right",
+  jacket_front: "body_front", jacket_left: "body_left", jacket_back: "body_back",
+  right_sleeve_top: "right_arm_top", right_sleeve_bottom: "right_arm_bottom",
+  right_sleeve_right: "right_arm_right", right_sleeve_front: "right_arm_front",
+  right_sleeve_left: "right_arm_left", right_sleeve_back: "right_arm_back",
+  left_sleeve_top: "left_arm_top", left_sleeve_bottom: "left_arm_bottom",
+  left_sleeve_right: "left_arm_right", left_sleeve_front: "left_arm_front",
+  left_sleeve_left: "left_arm_left", left_sleeve_back: "left_arm_back",
+  right_pants_top: "right_leg_top", right_pants_bottom: "right_leg_bottom",
+  right_pants_right: "right_leg_right", right_pants_front: "right_leg_front",
+  right_pants_left: "right_leg_left", right_pants_back: "right_leg_back",
+  left_pants_top: "left_leg_top", left_pants_bottom: "left_leg_bottom",
+  left_pants_right: "left_leg_right", left_pants_front: "left_leg_front",
+  left_pants_left: "left_leg_left", left_pants_back: "left_leg_back",
+  right_arm_outer: "right_arm_right", left_arm_outer: "left_arm_left",
+  right_leg_outer: "right_leg_right", left_leg_outer: "left_leg_left",
+};
+
+/**
+ * Parse a color value into [R, G, B, A] (0-255).
+ * Supports "#RGB", "#RGBA", "#RRGGBB", "#RRGGBBAA", "transparent", or [r,g,b] / [r,g,b,a].
+ */
+export function parseColor(value, keyLabel = "") {
+  if (Array.isArray(value)) {
+    if (value.length === 3) return [value[0] | 0, value[1] | 0, value[2] | 0, 255];
+    if (value.length === 4) return [value[0] | 0, value[1] | 0, value[2] | 0, value[3] | 0];
+    throw new Error(`Invalid RGBA array for palette key "${keyLabel}": ${JSON.stringify(value)}`);
+  }
+  if (typeof value === "string") {
+    const s = value.trim().toLowerCase();
+    if (s === "transparent" || s === "none" || s === ".") return [0, 0, 0, 0];
+    if (s.startsWith("#")) {
+      const hex = s.slice(1);
+      if (hex.length === 3) {
+        return [
+          parseInt(hex[0] + hex[0], 16),
+          parseInt(hex[1] + hex[1], 16),
+          parseInt(hex[2] + hex[2], 16),
+          255,
+        ];
+      }
+      if (hex.length === 4) {
+        return [
+          parseInt(hex[0] + hex[0], 16),
+          parseInt(hex[1] + hex[1], 16),
+          parseInt(hex[2] + hex[2], 16),
+          parseInt(hex[3] + hex[3], 16),
+        ];
+      }
+      if (hex.length === 6) {
+        return [
+          parseInt(hex.slice(0, 2), 16),
+          parseInt(hex.slice(2, 4), 16),
+          parseInt(hex.slice(4, 6), 16),
+          255,
+        ];
+      }
+      if (hex.length === 8) {
+        return [
+          parseInt(hex.slice(0, 2), 16),
+          parseInt(hex.slice(2, 4), 16),
+          parseInt(hex.slice(4, 6), 16),
+          parseInt(hex.slice(6, 8), 16),
+        ];
+      }
+    }
+  }
+  throw new Error(`Invalid color for palette key "${keyLabel}": ${JSON.stringify(value)}`);
+}
+
+export function buildPaletteMap(palette = {}) {
+  const map = new Map();
+  // Default transparent chars
+  map.set(".", [0, 0, 0, 0]);
+  map.set("_", [0, 0, 0, 0]);
+  for (const [k, v] of Object.entries(palette)) {
+    if (k.length !== 1) {
+      throw new Error(`Palette key must be a single character, got "${k}"`);
+    }
+    map.set(k, parseColor(v, k));
+  }
+  return map;
+}
+
+/**
+ * Paint a grid (array of strings OR single color char OR "#RRGGBB") into a 64x64 RGBA buffer.
+ */
+function paintGrid(rgba, rect, spec, paletteMap, label) {
+  const [ux, uy, uw, uh] = rect;
+
+  // Shorthand: fill entire face with a single palette key or hex color
+  if (typeof spec === "string") {
+    let color;
+    if (spec.length === 1 && paletteMap.has(spec)) {
+      color = paletteMap.get(spec);
+    } else {
+      color = parseColor(spec, label);
+    }
+    for (let dy = 0; dy < uh; dy++) {
+      for (let dx = 0; dx < uw; dx++) {
+        const idx = ((uy + dy) * 64 + (ux + dx)) * 4;
+        rgba[idx] = color[0];
+        rgba[idx + 1] = color[1];
+        rgba[idx + 2] = color[2];
+        rgba[idx + 3] = color[3];
+      }
+    }
+    return uw * uh;
+  }
+
+  if (!Array.isArray(spec)) {
+    throw new Error(`Part "${label}" must be an array of row strings or a single color string`);
+  }
+  if (spec.length !== uh) {
+    throw new Error(`Part "${label}" expected ${uh} rows (for ${uw}x${uh}), got ${spec.length}`);
+  }
+
+  let painted = 0;
+  for (let dy = 0; dy < uh; dy++) {
+    const row = String(spec[dy]).replace(/\s+/g, "");
+    if (row.length !== uw) {
+      throw new Error(`Part "${label}" row ${dy} expected width ${uw} (for ${uw}x${uh}), got ${row.length} ("${row}")`);
+    }
+    for (let dx = 0; dx < uw; dx++) {
+      const ch = row[dx];
+      const color = paletteMap.get(ch);
+      if (!color) {
+        throw new Error(`Unknown palette key "${ch}" in part "${label}" at (${dx}, ${dy})`);
+      }
+      const idx = ((uy + dy) * 64 + (ux + dx)) * 4;
+      rgba[idx] = color[0];
+      rgba[idx + 1] = color[1];
+      rgba[idx + 2] = color[2];
+      rgba[idx + 3] = color[3];
+      painted++;
+    }
+  }
+  return painted;
+}
+
+function mirrorPart(rgba, srcRect, dstRect) {
+  const [sx, sy, sw, sh] = srcRect;
+  const [dx, dy] = dstRect;
+  for (let y = 0; y < sh; y++) {
+    for (let x = 0; x < sw; x++) {
+      const srcIdx = ((sy + y) * 64 + (sx + sw - 1 - x)) * 4;
+      const dstIdx = ((dy + y) * 64 + (dx + x)) * 4;
+      rgba[dstIdx] = rgba[srcIdx];
+      rgba[dstIdx + 1] = rgba[srcIdx + 1];
+      rgba[dstIdx + 2] = rgba[srcIdx + 2];
+      rgba[dstIdx + 3] = rgba[srcIdx + 3];
+    }
+  }
+}
+
+/**
+ * Apply base and overlay part maps onto a 64x64 RGBA Uint8Array (mutates in place).
+ */
+export function applySkinParts(rgba, { palette = {}, base = {}, overlay = {}, model = "classic", mirrorLimbs = false } = {}) {
+  const paletteMap = buildPaletteMap(palette);
+  const baseUV = getBaseUV(model);
+  const overUV = getOverlayUV(model);
+
+  const baseApplied = [];
+  const overlayApplied = [];
+  let pixelsPainted = 0;
+
+  for (const [part, spec] of Object.entries(base)) {
+    const rect = baseUV[part];
+    if (!rect) {
+      throw new Error(`Unknown base part "${part}". Use get_skin_spec to list valid part names.`);
+    }
+    pixelsPainted += paintGrid(rgba, rect, spec, paletteMap, `base.${part}`);
+    baseApplied.push(part);
+  }
+
+  for (const [rawPart, spec] of Object.entries(overlay)) {
+    const part = OVERLAY_ALIASES[rawPart] ?? rawPart;
+    const rect = overUV[part];
+    if (!rect) {
+      throw new Error(`Unknown overlay part "${rawPart}". Use get_skin_spec to list valid part names.`);
+    }
+    pixelsPainted += paintGrid(rgba, rect, spec, paletteMap, `overlay.${rawPart}`);
+    overlayApplied.push(part);
+  }
+
+  if (mirrorLimbs) {
+    const facePairs = [
+      ["front", "front"],
+      ["back", "back"],
+      ["top", "top"],
+      ["bottom", "bottom"],
+      ["right", "left"],
+      ["left", "right"],
+    ];
+    for (const limb of ["arm", "leg"]) {
+      for (const [rf, lf] of facePairs) {
+        const rKey = `right_${limb}_${rf}`;
+        const lKey = `left_${limb}_${lf}`;
+        if (!baseApplied.includes(lKey) && baseApplied.includes(rKey)) {
+          mirrorPart(rgba, baseUV[rKey], baseUV[lKey]);
+          baseApplied.push(lKey);
+        }
+        if (!overlayApplied.includes(lKey) && overlayApplied.includes(rKey)) {
+          mirrorPart(rgba, overUV[rKey], overUV[lKey]);
+          overlayApplied.push(lKey);
+        }
+      }
+    }
+  }
+
+  return { baseApplied, overlayApplied, pixelsPainted };
+}
+
+export function getSkinSpec(model = "classic") {
+  const baseUV = getBaseUV(model);
+  const overUV = getOverlayUV(model);
+  const formatDims = (map) => {
+    const out = {};
+    for (const [k, [x, y, w, h]] of Object.entries(map)) {
+      out[k] = { uv: [x, y], width: w, height: h };
+    }
+    return out;
+  };
+  return {
+    model,
+    texture_size: [64, 64],
+    arm_width: model === "slim" ? 3 : 4,
+    notes: [
+      "Pass palette as single-char keys mapped to #RRGGBB, #RRGGBBAA, or [r,g,b,a]. '.' and '_' default to transparent.",
+      "Each part value can be an array of `height` strings (each of length `width`), OR a single color key / hex string to solid-fill the face.",
+      "Set mirror_limbs: true to automatically mirror right_arm/right_leg to left_arm/left_leg for any unspecified left limb faces.",
+      "Overlay accepts both canonical names (head_front, body_front, ...) and aliases (hat_front, jacket_front, right_sleeve_front, left_pants_front, ...).",
+    ],
+    base_parts: formatDims(baseUV),
+    overlay_parts: formatDims(overUV),
+  };
+}

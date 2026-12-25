@@ -1,0 +1,14 @@
+{
+  "name": "mc-skin-agent-mcp",
+  "version": "1.0.0",
+  "description": "Zero-dependency Minecraft 64x64 skin generator MCP server for T3 Code",
+  "type": "module",
+  "main": "src/server.mjs",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
