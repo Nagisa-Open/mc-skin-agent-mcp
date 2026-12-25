@@ -6,7 +6,17 @@ A zero-dependency (Node.js built-ins only) Minecraft 64×64 skin generator MCP s
 
 Instead of passing verbose 8×8 RGBA arrays in multiple calls (like [`mc-ai-skin-mcp`](https://github.com/xgd16/mc-ai-skin-mcp)), this server supports **palette + character grids, sparse row patches (`{"row": "..."}`), single-call generation, compact `get_skin_spec` responses, overlay layers, `classic`/`slim` models, legacy 64×32 format (`format: "legacy"`), and automatic 4-view 3D preview generation**.
 
+## Creating a skin from a reference
+
+At initialization the server asks the agent to clarify unresolved choices about face style, signature details and arm width in one round. Tell the agent to choose if you prefer to skip the questions.
+
+When pixel styling is unclear, agents with web access are encouraged to study one or two examples on [NameMC](https://namemc.com/minecraft-skins) or Planet Minecraft using visual traits as search terms. Questions and browsing depend on the client and model.
+
+`create_skin` lists fully transparent base faces in `empty_base_faces` and single-color vertical base faces in `solid_base_faces` when present. These can include deliberate flat colors or areas covered by overlays. Check the four-view preview and patch only the relevant faces with `edit_skin`.
+
 ## Tools
+
+Pass `face_template: {"style":"human_standard"}` to `create_skin` to paint a human eye layout. Optional `white`, `iris_upper`, `iris_lower` and `eyelash` colors control the result. Eyes are painted over the base face and beneath the overlay. Omit this option for other face styles.
 
 | Tool | Description |
 |---|---|

@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { randomBytes } from "node:crypto";
 import { encodePng, upscaleNearest } from "./png.mjs";
-import { applySkinParts, convertSkinModel, detectSkinModel, getSkinSpec, inspectSkin } from "./uv.mjs";
+import { applyHumanEyes, applySkinParts, convertSkinModel, detectSkinModel, getBaseUV, getSkinSpec, inspectSkin } from "./uv.mjs";
 import { renderPreviewSheet } from "./preview.mjs";
 import { loadSkin, saveImages, siblingPath } from "./skin-files.mjs";
 
@@ -18,6 +18,13 @@ const { name: SERVER_NAME, version: SERVER_VERSION } = JSON.parse(
 );
 const DEFAULT_PROTOCOL = "2025-03-26";
 const SUPPORTED_PROTOCOLS = new Set(["2025-03-26", "2024-11-05"]);
+
+const CREATION_GUIDE = [
+  "For new character skins, read the user's images and preferences first. Ask once in their language about unresolved choices (face style, must-keep details, Slim/Classic). Offer concrete options and wait for their reply unless they delegated the choice.",
+  "When pixel styling is unclear and web access is allowed, view 1–2 relevant skins on NameMC or Planet Minecraft. Search by visual traits only. Never upload user images. Learn eye placement, hair layers and shading without copying textures. Use supplied references if browsing is unavailable.",
+  "Plan face, hair and clothing across front, sides and back. Keep highlights, asymmetry and accessories visible at native resolution. Use overlays for depth. Mirror only matching limbs.",
+  "Check the four-view preview before delivery. Use inspect_skin on specific faces and sparse edit_skin patches for corrections.",
+].join(" ");
 
 const inputPathSchema = { type: "string", description: "Path to a 64x64 or 64x32 PNG skin." };
 const autoModelSchema = {
@@ -62,13 +69,24 @@ const TOOLS = [
   {
     name: "create_skin",
     description:
-      "Generate a complete 64x64 Minecraft skin PNG in a single call using a compact palette + ASCII grid format. Supports base layer, overlay layer (hat/jacket/sleeves/pants), classic or slim arms, optional limb mirroring, and automatic 4-angle 3D preview PNG generation.",
+      "Create a skin PNG from palette + grids. Before drawing, confirm missing style preferences and study relevant pixel-art references (e.g. NameMC) when available. Check all sides in the preview.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["palette", "base"],
       properties: {
         ...outputOptions,
+        face_template: {
+          type: "object",
+          description: 'Optional human eye layout. Set style to "human_standard". Colors white, iris_upper, iris_lower and eyelash are optional. Paints eyes over base.head_front before the overlay.',
+          required: ["style"],
+          properties: {
+            style: { type: "string", enum: ["human_standard"] },
+            white: { type: "string" }, iris_upper: { type: "string" },
+            iris_lower: { type: "string" }, eyelash: { type: "string" },
+          },
+          additionalProperties: false,
+        },
         palette: {
           type: "object",
           description:
@@ -247,6 +265,27 @@ function addPreview(images, result, path, rgba, args) {
   result.preview_path = path;
 }
 
+function checkCoverage(rgba, model, format) {
+  const pixels = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4);
+  const missing = [];
+  const flat = [];
+  for (const [part, [x, y, width, height]] of Object.entries(getBaseUV(model, format))) {
+    const first = pixels[y * 64 + x];
+    let visible = false;
+    let uniform = true;
+    for (let row = y; row < y + height; row++) {
+      for (let col = x; col < x + width; col++) {
+        const i = row * 64 + col;
+        if (rgba[i * 4 + 3]) visible = true;
+        if (pixels[i] !== first) uniform = false;
+      }
+    }
+    if (!visible) missing.push(part);
+    else if (uniform && !/_(top|bottom)$/.test(part)) flat.push(part);
+  }
+  return { missing, flat };
+}
+
 function handleToolCall(name, args) {
   validateToolArgs(name, args);
   const t0 = performance.now();
@@ -297,6 +336,7 @@ function handleToolCall(name, args) {
         palette: args.palette, base: args.base, overlay: args.overlay,
         model, format, mirrorLimbs: args.mirror_limbs,
       });
+      if (args.face_template) applyHumanEyes(pixels, args.face_template);
       result = {
         skin_path: path ?? input?.path ?? resolve("output", `skin_${randomBytes(4).toString("hex")}.png`),
         model, format, texture_size: [64, height], pixels_painted: stats.pixelsPainted,
@@ -304,6 +344,9 @@ function handleToolCall(name, args) {
       if (name === "create_skin") {
         result.base_parts_count = stats.baseApplied.length;
         result.overlay_parts_count = stats.overlayApplied.length;
+        const { missing, flat } = checkCoverage(pixels, model, format);
+        if (missing.length) result.empty_base_faces = missing;
+        if (flat.length) result.solid_base_faces = flat;
       } else {
         result.base_parts_updated = stats.baseApplied;
         result.overlay_parts_updated = stats.overlayApplied;
@@ -349,6 +392,7 @@ function handleMessage(msg) {
           protocolVersion,
           capabilities: { tools: {} },
           serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+          instructions: CREATION_GUIDE,
         },
       });
       return;

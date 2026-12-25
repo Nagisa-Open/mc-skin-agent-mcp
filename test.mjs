@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { decodePng, encodePng } from "./src/png.mjs";
-import { detectSkinModel, parseColor } from "./src/uv.mjs";
+import { applyHumanEyes, detectSkinModel, parseColor } from "./src/uv.mjs";
 
 const serverPath = resolve("src/server.mjs");
 const testOut = mkdtempSync(resolve("test_out-"));
@@ -56,10 +56,19 @@ async function tool(name, args, error) {
 }
 
 try {
+  const facePixels = new Uint8Array(64 * 64 * 4).fill(123);
+  applyHumanEyes(facePixels, { style: "human_standard", white: "#ffffff", iris_upper: "#112233", iris_lower: "#445566", eyelash: "#000000" });
+  const facePixel = (x, y) => [...facePixels.slice(((8 + y) * 64 + 8 + x) * 4, ((8 + y) * 64 + 8 + x) * 4 + 4)];
+  assert.deepEqual(facePixel(1, 5), [255, 255, 255, 255]);
+  assert.deepEqual(facePixel(2, 5), [17, 34, 51, 255]);
+  assert.deepEqual(facePixel(5, 6), [68, 85, 102, 255]);
+  assert.deepEqual(facePixel(3, 5), [123, 123, 123, 123]);
+  assert.throws(() => applyHumanEyes(facePixels, { style: "animal" }), /human_standard/);
   // 1. initialize
   const init = await rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0" } });
   const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
   assert.deepEqual(init.result.serverInfo, { name: pkg.name, version: pkg.version });
+  assert.match(init.result.instructions, /NameMC/);
 
   // 2. tools/list
   const list = await rpc("tools/list");
@@ -160,6 +169,9 @@ try {
   });
   assert.ok(!createResp.result.isError, createResp.result.content[0].text);
   const created = JSON.parse(createResp.result.content[0].text);
+  assert.ok(!created.empty_base_faces);
+  assert.ok(created.solid_base_faces.includes("left_arm_front"));
+  assert.ok(!created.solid_base_faces.includes("head_front"));
   assert.ok(existsSync(created.skin_path));
   assert.ok(existsSync(created.preview_path));
   assert.ok(existsSync(created.uv_sheet_path));
@@ -228,6 +240,9 @@ try {
     },
   });
   assert.ok(!legCreateResp.result.isError, legCreateResp.result.content[0].text);
+  const legacyCoverage = JSON.parse(legCreateResp.result.content[0].text);
+  assert.ok(legacyCoverage.empty_base_faces.includes("head_back"));
+  assert.ok(!legacyCoverage.empty_base_faces.includes("left_arm_front"));
   const legDecoded = decodePng(readFileSync(legPath));
   assert.equal(legDecoded.width, 64);
   assert.equal(legDecoded.height, 32);

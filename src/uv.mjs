@@ -203,6 +203,30 @@ export function parseColor(value, keyLabel = "") {
   throw new Error(`Invalid color for palette key "${keyLabel}": ${JSON.stringify(value)}`);
 }
 
+// Paint just the eyes, leaving skin, hair and all other face pixels intact.
+export function applyHumanEyes(rgba, options = {}) {
+  if (!options || typeof options !== "object" || Array.isArray(options)) throw new Error("face_template must be an object");
+  const allowed = ["style", "white", "iris_upper", "iris_lower", "eyelash"];
+  for (const key of Object.keys(options)) {
+    if (!allowed.includes(key)) throw new Error(`Unknown face_template option: ${key}`);
+  }
+  if (options.style !== "human_standard") throw new Error('face_template.style must be "human_standard"');
+  const colors = {
+    white: parseColor(options.white ?? "#fafafa", "white"),
+    upper: parseColor(options.iris_upper ?? "#57516d", "iris_upper"),
+    lower: parseColor(options.iris_lower ?? "#8f89bb", "iris_lower"),
+    lash: parseColor(options.eyelash ?? "#514958", "eyelash"),
+  };
+  const positions = [
+    [1, 4, "lash"], [2, 4, "lash"], [5, 4, "lash"], [6, 4, "lash"],
+    [1, 5, "white"], [6, 5, "white"], [2, 5, "upper"], [5, 5, "upper"],
+    [1, 6, "white"], [6, 6, "white"], [2, 6, "lower"], [5, 6, "lower"],
+  ];
+  for (const [x, y, color] of positions) {
+    rgba.set(colors[color], ((8 + y) * 64 + 8 + x) * 4);
+  }
+}
+
 export function buildPaletteMap(palette = {}) {
   const map = new Map();
   // Default transparent chars
