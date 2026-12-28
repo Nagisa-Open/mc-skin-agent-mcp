@@ -8,7 +8,7 @@ T3 Code・AIエージェント向けのゼロ依存（Node.js 標準モジュー
 
 ## 画像からスキンを作るとき
 
-サーバーは接続時に、顔の雰囲気、残したい特徴、腕幅のうち未指定の項目をまとめて尋ねるよう AI に案内します。「おまかせ」と伝えると選択を任せられます。
+AI は `get_skin_creation_guide` の `character_type` に `human`、`animal`、`robot`、`monster`、`object`、`custom` を指定して、モチーフに合った質問、検索語、プレビューの確認項目を取得できます。既定の `auto` では AI が参考画像を見て種類を選びます。「おまかせ」と伝えると、質問への回答やデザインの選択も AI に任せられます。
 
 ドット絵の作風に迷う場合、検索できる AI には [NameMC](https://namemc.com/minecraft-skins) などの作例を 1〜2 件見て、目の位置や髪の重ね方を参考にするよう案内します。検索には見た目の特徴だけを使います。質問や検索の実行はクライアントとモデルに依存します。
 
@@ -16,10 +16,11 @@ T3 Code・AIエージェント向けのゼロ依存（Node.js 標準モジュー
 
 ## ツール一覧
 
-`create_skin` に `face_template: {"style":"human_standard"}` を指定すると、人間型の顔の白目・瞳・まつ毛を配置します。 `white`、`iris_upper`、`iris_lower`、`eyelash` に色を指定できます。ベースの顔を描いた後に目を配置し、その上に髪のオーバーレイを重ねます。選択式なので、動物などのスキンにも従来どおり対応します。
+`create_skin` に `face_template: {"style":"human_standard"}` を指定すると、人間型の顔の白目・瞳・まつ毛を配置します。 `white`、`iris_upper`、`iris_lower`、`eyelash` に色を指定できます。ベースの顔を描いた後に目を配置し、その上に髪のオーバーレイを重ねます。動物などの種類を明示すると、人間用の目テンプレートを誤って指定した場合にエラーになります。どの種類も Minecraft の Classic または Slim の形状に描画します。
 
 | ツール | 役割 |
 |---|---|
+| `get_skin_creation_guide` | モチーフ別に生成前の質問、参考検索語とプレビューの確認項目を返す |
 | `get_skin_spec` | `modern`（64×64）または `legacy`（64×32）の部位サイズと入力ルールを省トークンで返す（`include_uv: true` で UV 座標も取得可） |
 | `create_skin` | 1回の呼び出しで 64×64（`modern`）または 64×32（`legacy`）PNG と4視点3DプレビューPNGを生成 |
 | `edit_skin` | 既存 64×64 / 64×32 PNG の一部（行単位の疎パッチ含む）だけ差し替えて再プレビュー（サイズは自動判定） |

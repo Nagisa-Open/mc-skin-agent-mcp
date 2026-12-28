@@ -12,6 +12,7 @@ import { encodePng, upscaleNearest } from "./png.mjs";
 import { applyHumanEyes, applySkinParts, convertSkinModel, detectSkinModel, getBaseUV, getSkinSpec, inspectSkin } from "./uv.mjs";
 import { renderPreviewSheet } from "./preview.mjs";
 import { loadSkin, saveImages, siblingPath } from "./skin-files.mjs";
+import { CHARACTER_TYPES, getCreationGuide } from "./creation-guide.mjs";
 
 const { name: SERVER_NAME, version: SERVER_VERSION } = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
@@ -20,13 +21,17 @@ const DEFAULT_PROTOCOL = "2025-03-26";
 const SUPPORTED_PROTOCOLS = new Set(["2025-03-26", "2024-11-05"]);
 
 const CREATION_GUIDE = [
-  "For new character skins, read the user's images and preferences first. Ask once in their language about unresolved choices (face style, must-keep details, Slim/Classic). Offer concrete options and wait for their reply unless they delegated the choice.",
-  "When pixel styling is unclear and web access is allowed, view 1–2 relevant skins on NameMC or Planet Minecraft. Search by visual traits only. Never upload user images. Learn eye placement, hair layers and shading without copying textures. Use supplied references if browsing is unavailable.",
-  "Plan face, hair and clothing across front, sides and back. Keep highlights, asymmetry and accessories visible at native resolution. Use overlays for depth. Mirror only matching limbs.",
+  "For new skins, read the user's references and choose the subject type. Call get_skin_creation_guide with that type before drawing. Ask once in the user's language about unresolved choices, with concrete options, and wait unless they delegated the choice.",
+  "When pixel styling is unclear and web access is allowed, use the guide's visual search terms to view 1–2 relevant skins on NameMC or Planet Minecraft. Never upload user images. Learn techniques without copying textures.",
+  "Plan the subject's distinctive features across front, sides and back. Use overlays for depth and mirror only matching limbs. Use human eye templates only for human faces.",
   "Check the four-view preview before delivery. Use inspect_skin on specific faces and sparse edit_skin patches for corrections.",
 ].join(" ");
 
 const inputPathSchema = { type: "string", description: "Path to a 64x64 or 64x32 PNG skin." };
+const characterTypeSchema = {
+  type: "string", enum: CHARACTER_TYPES, default: "auto",
+  description: "Subject type. For auto, the client interprets the reference and selects a type.",
+};
 const autoModelSchema = {
   type: "string", enum: ["auto", "classic", "slim"], default: "auto",
   description: "Infer arm width from the PNG alpha channel, or specify the known model.",
@@ -40,6 +45,15 @@ const outputOptions = {
 };
 
 const TOOLS = [
+  {
+    name: "get_skin_creation_guide",
+    description: "Get subject-specific questions, reference search terms and preview checks before designing a skin.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { character_type: characterTypeSchema },
+    },
+  },
   {
     name: "get_skin_spec",
     description:
@@ -69,13 +83,14 @@ const TOOLS = [
   {
     name: "create_skin",
     description:
-      "Create a skin PNG from palette + grids. Before drawing, confirm missing style preferences and study relevant pixel-art references (e.g. NameMC) when available. Check all sides in the preview.",
+      "Create a skin PNG from palette + grids. Use get_skin_creation_guide for the subject type before drawing.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["palette", "base"],
       properties: {
         ...outputOptions,
+        character_type: characterTypeSchema,
         face_template: {
           type: "object",
           description: 'Optional human eye layout. Set style to "human_standard". Colors white, iris_upper, iris_lower and eyelash are optional. Paints eyes over base.head_front before the overlay.',
@@ -290,6 +305,10 @@ function handleToolCall(name, args) {
   validateToolArgs(name, args);
   const t0 = performance.now();
   if (name === "get_skin_spec") return getSkinSpec(args.model, args.format, { includeUv: args.include_uv });
+  if (name === "get_skin_creation_guide") return getCreationGuide(args.character_type);
+  if (args.face_template && args.character_type && !["auto", "human"].includes(args.character_type)) {
+    throw new Error("The human eye template is only available for human skins");
+  }
 
   const input = name === "create_skin" ? undefined : loadSkin(args.input_path);
   const format = input?.format ?? args.format ?? "modern";
@@ -342,6 +361,7 @@ function handleToolCall(name, args) {
         model, format, texture_size: [64, height], pixels_painted: stats.pixelsPainted,
       };
       if (name === "create_skin") {
+        if (args.character_type) result.character_type = args.character_type;
         result.base_parts_count = stats.baseApplied.length;
         result.overlay_parts_count = stats.overlayApplied.length;
         const { missing, flat } = checkCoverage(pixels, model, format);

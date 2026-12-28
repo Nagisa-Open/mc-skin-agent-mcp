@@ -73,7 +73,29 @@ try {
   // 2. tools/list
   const list = await rpc("tools/list");
   const names = list.result.tools.map((t) => t.name);
-  assert.deepEqual(names, ["get_skin_spec", "create_skin", "edit_skin", "render_skin_preview", "convert_skin_model", "inspect_skin"]);
+  assert.deepEqual(names, ["get_skin_creation_guide", "get_skin_spec", "create_skin", "edit_skin", "render_skin_preview", "convert_skin_model", "inspect_skin"]);
+
+  const autoGuide = await tool("get_skin_creation_guide", {});
+  assert.deepEqual(autoGuide.available_types, ["human", "animal", "robot", "monster", "object", "custom"]);
+  for (const character_type of autoGuide.available_types) {
+    const guide = await tool("get_skin_creation_guide", { character_type });
+    assert.equal(guide.character_type, character_type);
+    assert.deepEqual(guide.face_templates, character_type === "human" ? ["human_standard"] : []);
+    assert.ok(guide.questions.length && guide.search_terms.length && guide.review.length);
+  }
+  const animalArgs = {
+    character_type: "animal", base: { head_front: "#ea792c" }, palette: {}, preview: false,
+    output_path: resolve(testOut, "animal.png"),
+  };
+  await tool("create_skin", {
+    ...animalArgs, face_template: { style: "human_standard" },
+  }, /only available for human/);
+  assert.ok(!existsSync(animalArgs.output_path));
+  const animal = await tool("create_skin", animalArgs);
+  assert.equal(animal.character_type, "animal");
+  const { palette, parts } = await tool("inspect_skin", { input_path: animal.skin_path, parts: ["head_front"] });
+  assert.deepEqual(new Set(parts.head_front.join("")), new Set(Object.keys(palette)));
+  assert.deepEqual(Object.values(palette), ["#ea792c"]);
 
   // 3. get_skin_spec (slim, compact default + include_uv)
   const specResp = await rpc("tools/call", { name: "get_skin_spec", arguments: { model: "slim" } });

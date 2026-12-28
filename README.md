@@ -8,7 +8,7 @@ Instead of passing verbose 8×8 RGBA arrays in multiple calls (like [`mc-ai-skin
 
 ## Creating a skin from a reference
 
-At initialization the server asks the agent to clarify unresolved choices about face style, signature details and arm width in one round. Tell the agent to choose if you prefer to skip the questions.
+The agent can call `get_skin_creation_guide` with a `character_type` of `human`, `animal`, `robot`, `monster`, `object` or `custom`. Each guide provides questions, search terms, and preview checks appropriate to the subject. With `auto` (the default), the agent picks a guide based on the reference. The server works with pixel grids, so the agent interprets reference images. Tell the agent to choose if you prefer to skip the questions.
 
 When pixel styling is unclear, agents with web access are encouraged to study one or two examples on [NameMC](https://namemc.com/minecraft-skins) or Planet Minecraft using visual traits as search terms. Questions and browsing depend on the client and model.
 
@@ -16,10 +16,11 @@ When pixel styling is unclear, agents with web access are encouraged to study on
 
 ## Tools
 
-Pass `face_template: {"style":"human_standard"}` to `create_skin` to paint a human eye layout. Optional `white`, `iris_upper`, `iris_lower` and `eyelash` colors control the result. Eyes are painted over the base face and beneath the overlay. Omit this option for other face styles.
+Pass `face_template: {"style":"human_standard"}` to `create_skin` to paint a human eye layout. Optional `white`, `iris_upper`, `iris_lower` and `eyelash` colors control the result. Eyes are painted over the base face and beneath the overlay. Set `character_type` on creation to record the subject type and protect nonhuman designs from accidental use of the human eye template. All subjects use Minecraft's Classic or Slim player shape.
 
 | Tool | Description |
 |---|---|
+| `get_skin_creation_guide` | Returns questions, search terms and preview checks for the selected subject |
 | `get_skin_spec` | Returns compact part dimensions and input rules for `modern` (64×64) or `legacy` (64×32); set `include_uv: true` for raw UV coordinates |
 | `create_skin` | Generates a 64×64 (`modern`) or 64×32 (`legacy`) PNG and a 4-view 3D preview PNG in a single call |
 | `edit_skin` | Replaces specific parts (or sparse rows) of an existing 64×64 or 64×32 PNG and regenerates the preview (auto-detects format) |
